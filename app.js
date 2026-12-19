@@ -1,8 +1,9 @@
 /**
  * AI 비서실 대시보드 (GitHub Pages)
  * - Google 로그인 → 24시간 세션 토큰(sessionStorage)
- * - 비서실 지시: 대상(피클/메타 뮤즈) 선택 → 1회 질문 → 25초 폴링 → 화면에 뜨면 즉시 ack
+ * - 비서실 지시: 대상(피클/메타 뮤즈/ChatGPT/제미나이) 선택 → 1회 질문 → 25초 폴링 → 화면에 뜨면 즉시 ack
  * - 에이전트 채팅방: 28초마다 feed 동기화, 말풍선 대화, 정리·되돌리기, 1회/자동 회의 토글
+ * - 자동 회의 참여 멤버(메타 뮤즈 · 피클 · ChatGPT · 제미나이) 선택 — capabilities 로 활성 여부 판단
  * - 끝난 자동 회의(최신 턴 done · turns_left 0 · pending 없음)에는 '+4턴 이어하기' 버튼
  *   → POST /api/agent-chat/continue { meeting_id, extra_turns: 4 } 후 feed 갱신
  *
@@ -21,12 +22,22 @@
     mode: 'ai_office_mode',
     clearedAt: 'ai_office_chat_cleared_at',
     tab: 'ai_office_tab',
-    target: 'ai_office_target'
+    target: 'ai_office_target',
+    participants: 'ai_office_participants'
   };
 
   var POLL_MS = { office: 25000, room: 28000 };
   var TURN_CHOICES = [4, 6, 8, 20];
   var CONTINUE_EXTRA_TURNS = 4;
+  var MIN_PARTICIPANTS = 2;
+  var TARGETS = ['pickle', 'muse', 'chatgpt', 'gemini'];
+  var DEFAULT_PARTICIPANTS = ['muse', 'pickle'];
+  var PARTICIPANTS = [
+    { id: 'muse', label: '메타 뮤즈', emoji: '🎨', role: '기획·방향', capability: null },
+    { id: 'pickle', label: '피클', emoji: '🧩', role: '실행 가능성', capability: null },
+    { id: 'chatgpt', label: 'ChatGPT', emoji: '🤖', role: '논리·구조·대안', capability: 'chatgpt' },
+    { id: 'gemini', label: '제미나이', emoji: '✨', role: '자료·사실·다각도', capability: 'gemini' }
+  ];
 
   var storage = {
     get: function (key) {
@@ -49,6 +60,8 @@
     replies: [],
     feed: [],
     clearedAt: null,
+    participants: DEFAULT_PARTICIPANTS.slice(),
+    capabilities: { chatgpt: false, gemini: false, persistence: false },
     busy: false,
     lastSync: null,
     forceScroll: false,
@@ -80,12 +93,78 @@
     return pad2(date.getHours()) + ':' + pad2(date.getMinutes());
   }
 
+  function sourceInfo(source) {
+    if (source === 'pickle') return { key: 'pickle', emoji: '🧩', name: '피클', label: '피클AI' };
+    if (source === 'chatgpt') return { key: 'chatgpt', emoji: '🤖', name: 'ChatGPT', label: 'ChatGPT' };
+    if (source === 'gemini') return { key: 'gemini', emoji: '✨', name: '제미나이', label: '제미나이' };
+    return { key: 'muse', emoji: '🎨', name: '메타 뮤즈', label: '메타 뮤즈' };
+  }
+
   function sourceName(source) {
-    return source === 'pickle' ? '피클AI' : '메타 뮤즈';
+    return sourceInfo(source).label;
   }
 
   function speakerClass(source) {
-    return source === 'pickle' ? 'pickle' : 'muse';
+    return sourceInfo(source).key;
+  }
+
+  function participantMeta(id) {
+    for (var i = 0; i < PARTICIPANTS.length; i += 1) {
+      if (PARTICIPANTS[i].id === id) return PARTICIPANTS[i];
+    }
+    return null;
+  }
+
+  function participantEnabled(id) {
+    var meta = participantMeta(id);
+    if (!meta) return false;
+    if (!meta.capability) return true;
+    return Boolean(state.capabilities[meta.capability]);
+  }
+
+  function targetEnabled(target) {
+    if (target === 'pickle' || target === 'muse') return true;
+    if (target === 'chatgpt') return Boolean(state.capabilities.chatgpt);
+    if (target === 'gemini') return Boolean(state.capabilities.gemini);
+    return false;
+  }
+
+  function selectedParticipants() {
+    var chosen = [];
+    for (var i = 0; i < PARTICIPANTS.length; i += 1) {
+      var id = PARTICIPANTS[i].id;
+      if (participantEnabled(id) && state.participants.indexOf(id) >= 0) chosen.push(id);
+    }
+    return chosen;
+  }
+
+  function sanitizeTarget() {
+    if (!targetEnabled(state.target)) state.target = 'pickle';
+  }
+
+  function sanitizeParticipants() {
+    var chosen = selectedParticipants();
+    for (var i = 0; i < DEFAULT_PARTICIPANTS.length && chosen.length < MIN_PARTICIPANTS; i += 1) {
+      if (chosen.indexOf(DEFAULT_PARTICIPANTS[i]) < 0) chosen.push(DEFAULT_PARTICIPANTS[i]);
+    }
+    if (chosen.length < MIN_PARTICIPANTS) chosen = DEFAULT_PARTICIPANTS.slice();
+    // 말풍선·알약과 같은 순서(뮤즈 → 피클 → ChatGPT → 제미나이)로 보관합니다.
+    state.participants = PARTICIPANTS.map(function (meta) { return meta.id; }).filter(function (id) {
+      return chosen.indexOf(id) >= 0;
+    });
+  }
+
+  function applyCapabilities(caps) {
+    if (!caps || typeof caps !== 'object') return;
+    state.capabilities = {
+      chatgpt: Boolean(caps.chatgpt),
+      gemini: Boolean(caps.gemini),
+      persistence: Boolean(caps.persistence)
+    };
+    sanitizeTarget();
+    sanitizeParticipants();
+    renderTarget();
+    renderComposer();
   }
 
   function toast(message) {
@@ -296,13 +375,27 @@
     renderTarget();
     renderComposer();
     switchTab(state.tab);
+    // 어느 탭에 있든 feed 를 한 번 불러 capabilities(ChatGPT·제미나이 활성 여부)를 받아 옵니다.
+    if (state.tab !== 'room') loadFeed();
     startPolling();
     if (!RELAY_BASE) toast('config.js 의 RELAY_BASE_URL 을 넣어 주세요.');
   }
 
   function restoreSettings() {
     var savedTarget = storage.get(KEYS.target);
-    if (savedTarget === 'pickle' || savedTarget === 'muse') state.target = savedTarget;
+    if (TARGETS.indexOf(savedTarget) >= 0) state.target = savedTarget;
+    var savedParticipants = storage.get(KEYS.participants);
+    if (savedParticipants) {
+      try {
+        var parsed = JSON.parse(savedParticipants);
+        if (Array.isArray(parsed)) {
+          var clean = PARTICIPANTS.map(function (meta) { return meta.id; }).filter(function (id) {
+            return parsed.indexOf(id) >= 0;
+          });
+          if (clean.length >= MIN_PARTICIPANTS) state.participants = clean;
+        }
+      } catch (err) { /* 손상된 저장값은 기본값 유지 */ }
+    }
     var savedMode = storage.get(KEYS.mode);
     if (savedMode === 'meeting' || savedMode === 'single') state.mode = savedMode;
     var savedTurns = parseInt(storage.get(KEYS.turns) || '', 10);
@@ -342,16 +435,46 @@
   // ───────────────────────────────────────────── 탭 1: 비서실 지시
 
   function renderTarget() {
+    sanitizeTarget();
     var buttons = document.querySelectorAll('#target-picker .pill');
     for (var i = 0; i < buttons.length; i += 1) {
-      buttons[i].classList.toggle('active', buttons[i].getAttribute('data-target') === state.target);
+      var target = buttons[i].getAttribute('data-target');
+      var enabled = targetEnabled(target);
+      var active = enabled && target === state.target;
+      buttons[i].disabled = !enabled;
+      buttons[i].classList.toggle('unavailable', !enabled);
+      buttons[i].classList.toggle('active', active);
+      buttons[i].setAttribute('aria-pressed', active ? 'true' : 'false');
+      if (!enabled) {
+        buttons[i].title = (target === 'chatgpt' ? 'ChatGPT' : '제미나이') + '는 서버에 API 키를 설정하면 활성화돼요';
+      } else {
+        buttons[i].removeAttribute('title');
+      }
     }
-    $('office-hint').textContent = state.target === 'pickle'
-      ? '1회 질문 · 답장은 25초마다 확인해요'
-      : '메타 뮤즈는 60초마다 확인해요 · 답장은 25초마다 화면에 떠요';
-    $('office-input').placeholder = state.target === 'pickle'
-      ? '피클에게 한 번만 물어볼 내용을 적어 주세요.'
-      : '메타 뮤즈에게 기획·카피를 한 번만 부탁해 보세요.';
+
+    var missing = [];
+    if (!state.capabilities.chatgpt) missing.push('ChatGPT');
+    if (!state.capabilities.gemini) missing.push('제미나이');
+    var capNote = $('office-capability-note');
+    if (capNote) {
+      capNote.textContent = missing.length ? missing.join('·') + '는 서버에 API 키를 설정하면 활성화돼요' : '';
+      capNote.classList.toggle('hidden', missing.length === 0);
+    }
+
+    var hints = {
+      pickle: '1회 질문 · 답장은 25초마다 확인해요',
+      muse: '메타 뮤즈는 60초마다 확인해요 · 답장은 25초마다 화면에 떠요',
+      chatgpt: 'ChatGPT가 바로 답해요 · 답장은 25초마다 확인해요',
+      gemini: '제미나이가 바로 답해요 · 답장은 25초마다 확인해요'
+    };
+    var placeholders = {
+      pickle: '피클에게 한 번만 물어볼 내용을 적어 주세요.',
+      muse: '메타 뮤즈에게 기획·카피를 한 번만 부탁해 보세요.',
+      chatgpt: 'ChatGPT에게 논리·구조·대안을 한 번만 물어보세요.',
+      gemini: '제미나이에게 자료·사실·다각도를 한 번만 물어보세요.'
+    };
+    $('office-hint').textContent = hints[state.target] || hints.pickle;
+    $('office-input').placeholder = placeholders[state.target] || placeholders.pickle;
   }
 
   function loadReplies(options) {
@@ -395,11 +518,11 @@
   }
 
   function replyCard(item) {
-    var isPickle = item.source === 'pickle';
-    var card = el('article', 'reply-card ' + (isPickle ? 'source-pickle' : 'source-muse'));
+    var info = sourceInfo(item.source);
+    var card = el('article', 'reply-card source-' + info.key);
 
     var top = el('div', 'reply-top');
-    top.appendChild(el('span', 'reply-who', isPickle ? '🧩 피클' : '🎨 메타 뮤즈'));
+    top.appendChild(el('span', 'reply-who', info.emoji + ' ' + info.name));
     if (item.meeting_id && item.turn_index) {
       top.appendChild(el('span', 'badge', '회의 ' + item.turn_index + '/' + item.max_turns));
     }
@@ -433,9 +556,19 @@
     }).then(function () {
       input.value = '';
       markOnline();
-      toast(state.target === 'pickle'
-        ? '피클에게 보냈어요 · 25초 안에 답장을 확인해요'
-        : '메타 뮤즈에게 보냈어요 · 60초마다 확인해요');
+      var notices = {
+        pickle: '피클에게 보냈어요 · 25초 안에 답장을 확인해요',
+        muse: '메타 뮤즈에게 보냈어요 · 60초마다 확인해요',
+        chatgpt: 'ChatGPT에게 보냈어요 · 잠시 뒤 답장이 올 거예요',
+        gemini: '제미나이에게 보냈어요 · 잠시 뒤 답장이 올 거예요'
+      };
+      toast(notices[state.target] || notices.pickle);
+      if (state.target === 'chatgpt' || state.target === 'gemini') {
+        // 서버 LLM 은 보통 수초 안에 답하므로 한 번 더 빨리 확인합니다.
+        window.setTimeout(function () {
+          if (state.session && state.tab === 'office') loadReplies();
+        }, 2500);
+      }
       return loadReplies();
     }).catch(function (error) {
       handleError(error, true);
@@ -451,6 +584,7 @@
     options = options || {};
     if (!state.session) return Promise.resolve();
     return api('/api/agent-chat/feed?limit=200').then(function (data) {
+      if (data && data.capabilities) applyCapabilities(data.capabilities);
       state.feed = (data && data.items) || [];
       state.lastSync = new Date();
       renderFeed();
@@ -586,9 +720,10 @@
     var wrap = el('div', 'bubble-wrap');
 
     if (kind !== 'me') {
-      var speaker = el('div', 'speaker ' + kind);
-      speaker.appendChild(el('span', 'avatar', kind === 'pickle' ? '🧩' : '🎨'));
-      speaker.appendChild(el('span', '', kind === 'pickle' ? '피클' : '메타 뮤즈'));
+      var info = sourceInfo(kind);
+      var speaker = el('div', 'speaker ' + info.key);
+      speaker.appendChild(el('span', 'avatar', info.emoji));
+      speaker.appendChild(el('span', '', info.name));
       wrap.appendChild(speaker);
     }
 
@@ -634,7 +769,12 @@
     if (pending.length) {
       var last = pending[pending.length - 1];
       if (last.meeting_id) {
-        line.textContent = '회의 ' + last.turn_index + '/' + last.max_turns + ' 진행 중 · 다음 답변을 기다려요';
+        var who = (last.source === 'chatgpt' || last.source === 'gemini')
+          ? sourceInfo(last.source).name + ' 답변 생성 중…'
+          : '다음 답변을 기다려요';
+        line.textContent = '회의 ' + last.turn_index + '/' + last.max_turns + ' 진행 중 · ' + who;
+      } else if (last.source === 'chatgpt' || last.source === 'gemini') {
+        line.textContent = sourceInfo(last.source).name + ' 답변 생성 중…';
       } else {
         line.textContent = '다음 답변을 기다려요';
       }
@@ -645,6 +785,56 @@
       var meetingDone = signal && signal.done_count ? ' · 완료 ' + signal.done_count + '건' : '';
       line.textContent = '대기 중인 질문이 없어요' + meetingDone + ' · 마지막 동기화 ' + synced;
     }
+  }
+
+  function renderParticipants() {
+    var row = $('participants-row');
+    if (!row) return;
+    row.classList.toggle('hidden', state.mode !== 'meeting');
+    var buttons = document.querySelectorAll('#participants-picker .chip');
+    var missing = [];
+    for (var i = 0; i < buttons.length; i += 1) {
+      var id = buttons[i].getAttribute('data-participant');
+      var meta = participantMeta(id);
+      var enabled = participantEnabled(id);
+      var active = enabled && state.participants.indexOf(id) >= 0;
+      buttons[i].disabled = !enabled;
+      buttons[i].classList.toggle('active', active);
+      buttons[i].classList.toggle('unavailable', !enabled);
+      buttons[i].setAttribute('aria-pressed', active ? 'true' : 'false');
+      buttons[i].title = enabled ? '' : meta.label + '는 서버에 API 키를 설정하면 활성화돼요';
+      if (!enabled) missing.push(meta.label);
+    }
+    var note = $('participants-note');
+    if (!note) return;
+    if (state.mode !== 'meeting') {
+      note.textContent = '';
+      return;
+    }
+    var order = selectedParticipants().map(function (participantId) {
+      var chosen = participantMeta(participantId);
+      return chosen.label + '(' + chosen.role + ')';
+    });
+    var parts = ['발언 순서: ' + order.join(' → ')];
+    if (missing.length) parts.push(missing.join('·') + '는 서버 API 키 설정 시 활성화돼요');
+    note.textContent = parts.join(' · ');
+  }
+
+  function toggleParticipant(id) {
+    if (!participantEnabled(id)) return;
+    var current = selectedParticipants();
+    if (current.indexOf(id) >= 0) {
+      if (current.length <= MIN_PARTICIPANTS) {
+        toast('회의는 최소 2명이 참여해야 해요');
+        return;
+      }
+      state.participants = current.filter(function (value) { return value !== id; });
+    } else {
+      state.participants = current.concat([id]);
+    }
+    sanitizeParticipants();
+    storage.set(KEYS.participants, JSON.stringify(state.participants));
+    renderComposer();
   }
 
   function renderComposer() {
@@ -660,10 +850,15 @@
       pills[j].classList.toggle('active', Number(pills[j].getAttribute('data-turns')) === state.turns);
     }
 
+    renderParticipants();
+
     var hint = $('composer-hint');
     var input = $('room-input');
     if (state.mode === 'meeting') {
-      hint.textContent = state.turns + '턴 회의를 시작해요 · 메타 뮤즈(기획) → 피클(실행) 순서로 번갈아 답해요';
+      var order = selectedParticipants().map(function (id) {
+        return participantMeta(id).label;
+      });
+      hint.textContent = state.turns + '턴 회의를 시작해요 · ' + order.join(' → ') + ' 순서로 답해요';
       input.placeholder = '회의 주제를 적어 주세요 (예: 이번 주 릴스 기획)';
     } else {
       hint.textContent = '피클에게 한 번 묻고 답을 받아요.';
@@ -679,6 +874,11 @@
 
     var isMeeting = state.mode === 'meeting';
     var turns = isMeeting ? state.turns : 1;
+    var body = { message: text, meeting_turns: turns, target: 'pickle' };
+    if (isMeeting) {
+      sanitizeParticipants();
+      body.participants = state.participants.slice();
+    }
 
     state.busy = true;
     var button = $('room-send');
@@ -686,14 +886,17 @@
 
     api('/api/muse-chat/send', {
       method: 'POST',
-      body: { message: text, meeting_turns: turns, target: 'pickle' }
+      body: body
     }).then(function () {
       input.value = '';
       autoGrow(input);
       markOnline();
       state.forceScroll = true;
+      var order = isMeeting ? selectedParticipants().map(function (id) {
+        return participantMeta(id).label;
+      }).join(' → ') : '';
       toast(isMeeting
-        ? turns + '턴 회의를 시작했어요 · 차례대로 답해요'
+        ? turns + '턴 회의를 시작했어요 · ' + order + ' 순서로 답해요'
         : '피클에게 보냈어요 · 28초마다 새 소식을 확인해요');
       return loadFeed();
     }).catch(function (error) {
@@ -755,7 +958,9 @@
 
     document.querySelectorAll('#target-picker .pill').forEach(function (button) {
       button.addEventListener('click', function () {
-        state.target = button.getAttribute('data-target');
+        var target = button.getAttribute('data-target');
+        if (!targetEnabled(target)) return;
+        state.target = target;
         storage.set(KEYS.target, state.target);
         renderTarget();
       });
@@ -785,6 +990,12 @@
         state.turns = turns;
         storage.set(KEYS.turns, String(turns));
         renderComposer();
+      });
+    });
+
+    document.querySelectorAll('#participants-picker .chip').forEach(function (button) {
+      button.addEventListener('click', function () {
+        toggleParticipant(button.getAttribute('data-participant'));
       });
     });
 

@@ -65,7 +65,10 @@
             <div class="pill-row" id="target-picker" role="group" aria-label="대상 선택">
               <button type="button" class="pill active" data-target="pickle">🧩 피클</button>
               <button type="button" class="pill" data-target="muse">🎨 메타 뮤즈</button>
+              <button type="button" class="pill" data-target="chatgpt" disabled>🤖 ChatGPT</button>
+              <button type="button" class="pill" data-target="gemini" disabled>✨ 제미나이</button>
             </div>
+            <p class="hint capability-note hidden" id="office-capability-note"></p>
 
             <label class="field-label" for="office-input">지시 내용</label>
             <textarea id="office-input" rows="4" placeholder="피클에게 한 번만 물어볼 내용을 적어 주세요."></textarea>
@@ -113,6 +116,16 @@
               <button type="button" class="pill mini" data-turns="8">8턴</button>
               <button type="button" class="pill mini" data-turns="20">20턴</button>
             </div>
+          </div>
+          <div class="participants-row hidden" id="participants-row">
+            <span class="participants-label">참여 멤버</span>
+            <div class="pill-row" id="participants-picker" role="group" aria-label="자동 회의 참여 멤버">
+              <button type="button" class="pill mini chip chip-muse active" data-participant="muse" aria-pressed="true">🎨 메타 뮤즈</button>
+              <button type="button" class="pill mini chip chip-pickle active" data-participant="pickle" aria-pressed="true">🧩 피클</button>
+              <button type="button" class="pill mini chip chip-chatgpt" data-participant="chatgpt" aria-pressed="false" disabled>🤖 ChatGPT</button>
+              <button type="button" class="pill mini chip chip-gemini" data-participant="gemini" aria-pressed="false" disabled>✨ 제미나이</button>
+            </div>
+            <p class="hint participants-note" id="participants-note"></p>
           </div>
           <p class="hint" id="composer-hint">피클에게 한 번 묻고 답을 받아요.</p>
           <div class="composer-input">
