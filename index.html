@@ -54,6 +54,9 @@
       <button id="tab-btn-room" class="tab" role="tab" aria-selected="false" data-tab="room">
         💬 에이전트 채팅방
       </button>
+      <button id="tab-btn-status" class="tab" role="tab" aria-selected="false" data-tab="status">
+        📊 현황판
+      </button>
     </nav>
 
     <main class="main">
@@ -134,12 +137,18 @@
           </div>
         </div>
       </section>
+
+      <!-- 탭 3: 현황판 (status-data.js 정적 데이터 → app.js 렌더링) -->
+      <section id="tab-status" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-btn-status">
+        <div id="status-root" class="pad st-wrap"></div>
+      </section>
     </main>
   </div>
 
   <div id="toast" class="toast hidden" role="status"></div>
 
   <script src="./config.js"></script>
+  <script src="./status-data.js" defer></script>
   <script src="./app.js" defer></script>
   <script src="https://accounts.google.com/gsi/client" async defer></script>
 </body>

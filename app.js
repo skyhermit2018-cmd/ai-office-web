@@ -6,6 +6,8 @@
  * - 자동 회의 참여 멤버(메타 뮤즈 · 피클 · ChatGPT · 제미나이) 선택 — capabilities 로 활성 여부 판단
  * - 끝난 자동 회의(최신 턴 done · turns_left 0 · pending 없음)에는 '+4턴 이어하기' 버튼
  *   → POST /api/agent-chat/continue { meeting_id, extra_turns: 4 } 후 feed 갱신
+ * - 현황판: status-data.js 의 정적 데이터를 탭 3에 렌더링(D-Day 자동 계산 · 할 일 localStorage 체크 ·
+ *   최신화 요청 버튼은 비서실 지시 탭으로 이동해 피클 요청을 입력창에 채워 줌)
  *
  * 여기에는 공개값만 씁니다(config.js). 비밀값은 절대 들어가지 않습니다.
  */
@@ -30,6 +32,8 @@
   var TURN_CHOICES = [4, 6, 8, 20];
   var CONTINUE_EXTRA_TURNS = 4;
   var MIN_PARTICIPANTS = 2;
+  var TODO_DONE_PREFIX = 'todo.d.';
+  var TODO_ITEM_PREFIX = 'todo.i.';
   var TARGETS = ['pickle', 'muse', 'chatgpt', 'gemini'];
   var DEFAULT_PARTICIPANTS = ['muse', 'pickle'];
   var PARTICIPANTS = [
@@ -65,6 +69,7 @@
     busy: false,
     lastSync: null,
     forceScroll: false,
+    statusRendered: false,
     timers: [],
     toastTimer: null
   };
@@ -401,7 +406,7 @@
     var savedTurns = parseInt(storage.get(KEYS.turns) || '', 10);
     if (TURN_CHOICES.indexOf(savedTurns) >= 0) state.turns = savedTurns;
     var savedTab = storage.get(KEYS.tab);
-    if (savedTab === 'office' || savedTab === 'room') state.tab = savedTab;
+    if (savedTab === 'office' || savedTab === 'room' || savedTab === 'status') state.tab = savedTab;
     var cleared = storage.get(KEYS.clearedAt);
     if (cleared) state.clearedAt = cleared;
   }
@@ -428,8 +433,10 @@
     }
     $('tab-office').classList.toggle('hidden', tab !== 'office');
     $('tab-room').classList.toggle('hidden', tab !== 'room');
+    $('tab-status').classList.toggle('hidden', tab !== 'status');
     if (tab === 'office') loadReplies();
-    else { renderFeed(); loadFeed(); }
+    else if (tab === 'room') { renderFeed(); loadFeed(); }
+    else if (tab === 'status' && !state.statusRendered) renderStatus();
   }
 
   // ───────────────────────────────────────────── 탭 1: 비서실 지시
@@ -921,6 +928,474 @@
     renderFeed();
   }
 
+  // ───────────────────────────────────────────── 탭 3: 현황판
+
+  function escapeHtml(value) {
+    return String(value === undefined || value === null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // status-data.js 의 `**굵게**` 를 이스케이프된 <b> 로 바꿉니다.
+  function richHtml(text) {
+    return escapeHtml(text).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  }
+
+  function richNode(tag, className, text) {
+    var node = el(tag, className);
+    node.innerHTML = richHtml(text);
+    return node;
+  }
+
+  function localGet(key) {
+    try { return window.localStorage.getItem(key); } catch (err) { return null; }
+  }
+
+  function localSet(key, value) {
+    try { window.localStorage.setItem(key, value); } catch (err) { /* private mode */ }
+  }
+
+  function localDrop(key) {
+    try { window.localStorage.removeItem(key); } catch (err) { /* private mode */ }
+  }
+
+  function startOfToday() {
+    var now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }
+
+  function ddayInfo(dateStr) {
+    var parts = String(dateStr || '').split('-');
+    if (parts.length !== 3) return { text: '-', cls: '' };
+    var target = new Date(Number(parts[0]), Number(parts[1]) - 1, Number(parts[2]));
+    if (isNaN(target.getTime())) return { text: '-', cls: '' };
+    var diff = Math.round((target.getTime() - startOfToday().getTime()) / 86400000);
+    if (diff === 0) return { text: '오늘', cls: 'd0' };
+    if (diff > 0) return { text: 'D-' + diff, cls: 'df' };
+    return { text: Math.abs(diff) + '일 지남', cls: 'dp' };
+  }
+
+  function schedDateParts(dateStr) {
+    var parts = String(dateStr || '').split('-');
+    var year = Number(parts[0]);
+    var month = Number(parts[1]);
+    var day = Number(parts[2]);
+    var now = new Date();
+    var sameYear = year === now.getFullYear();
+    return {
+      month: sameYear ? month + '월' : year + '.' + month,
+      day: pad2(day),
+      muted: !(sameYear && month === now.getMonth() + 1)
+    };
+  }
+
+  function chipNode(chip) {
+    if (!chip) return null;
+    return el('span', 'st-chip' + (chip.tone ? ' ' + chip.tone : ''), chip.text || '');
+  }
+
+  function ddayNode(dateStr) {
+    var info = ddayInfo(dateStr);
+    var node = el('span', 'st-dday' + (info.cls ? ' ' + info.cls : ''), info.text);
+    node.setAttribute('data-date', dateStr || '');
+    return node;
+  }
+
+  function statusTodoBlock(block) {
+    var defaults = block.items || [];
+    var wrap = el('div', 'st-todo-wrap');
+
+    var head = el('div', 'st-todo-head');
+    var bar = el('div', 'st-pbar');
+    var fill = el('i');
+    bar.appendChild(fill);
+    var cnt = el('span', 'st-todo-cnt', '0 / 0');
+    head.appendChild(bar);
+    head.appendChild(cnt);
+    wrap.appendChild(head);
+
+    var list = el('ul', 'st-todo');
+    wrap.appendChild(list);
+
+    function customItems() {
+      var out = [];
+      try {
+        for (var k = 0; k < window.localStorage.length; k += 1) {
+          var key = window.localStorage.key(k);
+          if (key && key.indexOf(TODO_ITEM_PREFIX) === 0) {
+            var id = key.slice(TODO_ITEM_PREFIX.length);
+            var text = window.localStorage.getItem(key);
+            if (text) out.push({ id: id, text: text, custom: true });
+          }
+        }
+      } catch (err) { /* private mode */ }
+      out.sort(function (a, b) { return a.id < b.id ? -1 : 1; });
+      return out;
+    }
+
+    function renderTodos() {
+      var items = defaults.concat(customItems());
+      var done = 0;
+      list.textContent = '';
+      items.forEach(function (item) {
+        var isDone = localGet(TODO_DONE_PREFIX + item.id) === '1';
+        if (isDone) done += 1;
+        var li = el('li', 'st-todo-item' + (isDone ? ' done' : ''));
+        var label = el('label');
+        var box = document.createElement('input');
+        box.type = 'checkbox';
+        box.className = 'st-box';
+        box.checked = isDone;
+        box.setAttribute('aria-label', item.text);
+        box.addEventListener('change', function () {
+          localSet(TODO_DONE_PREFIX + item.id, box.checked ? '1' : '0');
+          renderTodos();
+        });
+        label.appendChild(box);
+        label.appendChild(el('span', 'st-todo-txt', item.text));
+        li.appendChild(label);
+        if (item.custom) {
+          var del = el('button', 'st-todo-del', '×');
+          del.type = 'button';
+          del.setAttribute('aria-label', '삭제');
+          del.addEventListener('click', function () {
+            localDrop(TODO_DONE_PREFIX + item.id);
+            localDrop(TODO_ITEM_PREFIX + item.id);
+            renderTodos();
+          });
+          li.appendChild(del);
+        }
+        list.appendChild(li);
+      });
+      cnt.textContent = done + ' / ' + items.length;
+      fill.style.width = items.length ? (done / items.length * 100) + '%' : '0%';
+    }
+
+    var addRow = el('div', 'st-addrow');
+    var input = document.createElement('input');
+    input.type = 'text';
+    input.placeholder = '할 일 추가 (예: 스케일링 예약)';
+    input.maxLength = 80;
+    input.setAttribute('aria-label', '할 일 추가');
+    var addBtn = el('button', 'st-add-btn', '추가');
+    addBtn.type = 'button';
+
+    function addTodo() {
+      var text = (input.value || '').replace(/\s+/g, ' ').trim();
+      if (!text) return;
+      var id = 'c' + Date.now();
+      localSet(TODO_ITEM_PREFIX + id, text);
+      localSet(TODO_DONE_PREFIX + id, '0');
+      input.value = '';
+      renderTodos();
+    }
+
+    addBtn.addEventListener('click', addTodo);
+    input.addEventListener('keydown', function (event) {
+      if (event.key === 'Enter' && !event.isComposing) {
+        event.preventDefault();
+        addTodo();
+      }
+    });
+    addRow.appendChild(input);
+    addRow.appendChild(addBtn);
+    wrap.appendChild(addRow);
+
+    renderTodos();
+    return wrap;
+  }
+
+  function statusBlock(block) {
+    if (!block || !block.type) return null;
+    var wrap, row;
+
+    if (block.type === 'lead') return richNode('p', 'st-lead', block.text || '');
+    if (block.type === 'note') return richNode('p', 'st-note', block.text || '');
+    if (block.type === 'subhead') return el('h3', 'st-sub', block.text || '');
+
+    if (block.type === 'link') {
+      var line = el('p', 'st-linkline');
+      var link = el('a', '', block.text || block.href || '');
+      link.href = block.href || '#';
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      line.appendChild(link);
+      return line;
+    }
+
+    if (block.type === 'prompts') {
+      var cta = el('div', 'st-cta');
+      (block.items || []).forEach(function (entry) {
+        var button = el('button', 'st-cta-btn' + (entry.ghost ? ' ghost' : ''), entry.label || '요청');
+        button.type = 'button';
+        button.setAttribute('data-prompt', entry.prompt || '');
+        cta.appendChild(button);
+      });
+      return cta;
+    }
+
+    if (block.type === 'rows') {
+      wrap = el('div', 'st-rows');
+      (block.rows || []).forEach(function (entry) {
+        row = el('div', 'st-row');
+        if (entry.dot === 'on') row.appendChild(el('span', 'st-dot'));
+        else if (entry.dot) row.appendChild(el('span', 'st-dot ' + entry.dot));
+        var text = el('span', 'st-row-t');
+        text.appendChild(el('b', '', entry.title || ''));
+        if (entry.sub) text.appendChild(el('small', entry.mono ? 'mono' : '', entry.sub));
+        row.appendChild(text);
+        if (entry.chip) row.appendChild(chipNode(entry.chip));
+        if (entry.right) row.appendChild(el('span', 'st-row-r', entry.right));
+        wrap.appendChild(row);
+      });
+      return wrap;
+    }
+
+    if (block.type === 'plain') {
+      var plain = el('ul', 'st-plain');
+      (block.items || []).forEach(function (entry) {
+        var li = el('li');
+        li.appendChild(richNode('span', '', entry));
+        plain.appendChild(li);
+      });
+      return plain;
+    }
+
+    if (block.type === 'sched') {
+      var sched = el('ul', 'st-sched');
+      (block.items || []).forEach(function (entry) {
+        var li = el('li');
+        li.setAttribute('data-date', entry.date || '');
+        var parts = schedDateParts(entry.date);
+        var box = el('div', 'st-datebox' + (parts.muted ? ' muted' : ''));
+        box.appendChild(el('span', 'm', parts.month));
+        box.appendChild(el('span', 'd', parts.day));
+        li.appendChild(box);
+        var evt = el('div', 'st-evt');
+        evt.appendChild(el('div', 'st-evt-n', entry.title || ''));
+        var meta = el('div', 'st-evt-m', entry.meta || '');
+        if (entry.metaChip) {
+          meta.appendChild(document.createTextNode(' '));
+          meta.appendChild(chipNode(entry.metaChip));
+        }
+        evt.appendChild(meta);
+        li.appendChild(evt);
+        li.appendChild(ddayNode(entry.date));
+        sched.appendChild(li);
+      });
+      return sched;
+    }
+
+    if (block.type === 'dead') {
+      var dead = el('ul', 'st-dead');
+      (block.items || []).forEach(function (entry) {
+        var li = el('li');
+        var name = el('span', 'st-dead-n');
+        name.appendChild(el('b', '', entry.title || ''));
+        if (entry.sub) name.appendChild(el('small', '', entry.sub));
+        li.appendChild(name);
+        li.appendChild(ddayNode(entry.date));
+        dead.appendChild(li);
+      });
+      return dead;
+    }
+
+    if (block.type === 'table') {
+      var details = el('details', 'st-breakdown');
+      details.appendChild(el('summary', '', block.summary || '자세히 보기'));
+      var inner = el('div', 'st-bd-inner');
+      var table = el('table', 'st-mini');
+      var thead = el('thead');
+      var headRow = el('tr');
+      (block.head || []).forEach(function (cell) { headRow.appendChild(el('th', '', cell)); });
+      thead.appendChild(headRow);
+      table.appendChild(thead);
+      var tbody = el('tbody');
+      (block.rows || []).forEach(function (cells) {
+        var tr = el('tr');
+        (cells || []).forEach(function (cell) { tr.appendChild(el('td', '', cell)); });
+        tbody.appendChild(tr);
+      });
+      table.appendChild(tbody);
+      inner.appendChild(table);
+      details.appendChild(inner);
+      return details;
+    }
+
+    if (block.type === 'pills') {
+      var pills = el('div', 'st-pills');
+      (block.items || []).forEach(function (entry) { pills.appendChild(el('span', 'st-chip ok', entry)); });
+      return pills;
+    }
+
+    if (block.type === 'clean') {
+      var clean = el('ul', 'st-clean');
+      (block.items || []).forEach(function (entry) {
+        var li = el('li');
+        var name = el('span', 'st-clean-n');
+        name.appendChild(el('b', '', entry.title || ''));
+        if (entry.sub) name.appendChild(richNode('small', '', entry.sub));
+        li.appendChild(name);
+        if (entry.chip) li.appendChild(chipNode(entry.chip));
+        clean.appendChild(li);
+      });
+      return clean;
+    }
+
+    if (block.type === 'timeline') {
+      var tl = el('ol', 'st-tl');
+      (block.items || []).forEach(function (entry) {
+        var li = el('li');
+        var when = el('div', 'st-when');
+        when.appendChild(el('span', 'd', entry.date || ''));
+        when.appendChild(el('span', 'w', entry.when || ''));
+        li.appendChild(when);
+        var what = el('div', 'st-what');
+        what.appendChild(el('div', 'st-what-ttl', entry.title || ''));
+        var meta = el('div', 'st-what-meta');
+        (entry.meta || []).forEach(function (item) {
+          if (item.mono) meta.appendChild(el('span', 'st-mono', item.text || ''));
+          else if (item.tone) meta.appendChild(el('span', 'st-chip ' + item.tone, item.text || ''));
+          else meta.appendChild(el('span', '', item.text || ''));
+        });
+        what.appendChild(meta);
+        li.appendChild(what);
+        tl.appendChild(li);
+      });
+      return tl;
+    }
+
+    if (block.type === 'todo') return statusTodoBlock(block);
+    return null;
+  }
+
+  function statusCard(card) {
+    var section = el('section', 'card st-card tone-' + (card.tone || 'biz'));
+    section.setAttribute('data-status-card', card.id || '');
+    var head = el('div', 'st-card-head');
+    head.appendChild(el('span', 'st-card-icon', card.icon || '📌'));
+    head.appendChild(el('h2', 'st-card-title', card.title || ''));
+    if (card.tag) head.appendChild(el('span', 'st-card-tag', card.tag));
+    section.appendChild(head);
+    var body = el('div', 'st-card-body');
+    (card.blocks || []).forEach(function (block) {
+      var node = statusBlock(block);
+      if (node) body.appendChild(node);
+    });
+    section.appendChild(body);
+    return section;
+  }
+
+  function statusHeader(data) {
+    var header = el('header', 'card st-header');
+    var brand = el('div', 'st-brand');
+    brand.appendChild(el('div', 'st-brand-mark', (data.brand && data.brand.icon) || '🗂️'));
+    var text = el('div', 'st-brand-text');
+    text.appendChild(el('h1', 'st-brand-title', (data.brand && data.brand.title) || '노예1호 비서실'));
+    text.appendChild(el('p', 'st-brand-sub', (data.brand && data.brand.subtitle) || ''));
+    brand.appendChild(text);
+    header.appendChild(brand);
+
+    var stamps = el('div', 'st-stamps');
+    (data.stamps || []).forEach(function (stamp) {
+      stamps.appendChild(el('span', 'st-stamp' + (stamp.tone ? ' ' + stamp.tone : ''), stamp.text || ''));
+    });
+    header.appendChild(stamps);
+
+    if (data.quickPrompts && data.quickPrompts.length) {
+      var bar = el('div', 'st-update-bar');
+      data.quickPrompts.forEach(function (entry) {
+        var button = el('button', 'st-update-btn' + (entry.primary ? ' primary' : ''), entry.label || '요청');
+        button.type = 'button';
+        button.setAttribute('data-prompt', entry.prompt || '');
+        bar.appendChild(button);
+      });
+      header.appendChild(bar);
+      header.appendChild(el('p', 'st-update-hint', '버튼을 누르면 비서실 지시 탭으로 이동해 피클에게 보낼 요청을 채워 드려요. 보내기를 누르면 전송됩니다.'));
+    }
+    return header;
+  }
+
+  function statusNotice(notice) {
+    var node = el('div', 'st-notice');
+    node.appendChild(el('span', 'st-notice-ic', notice.icon || '💡'));
+    node.appendChild(richNode('span', 'st-notice-text', notice.text || ''));
+    return node;
+  }
+
+  function statusTiles(data) {
+    var wrap = el('div', 'st-tiles');
+    (data.tiles || []).forEach(function (tile) {
+      var node = el('div', 'card st-tile tone-' + (tile.tone || 'biz'));
+      node.appendChild(el('div', 'st-tile-k', tile.label || ''));
+      var value = el('div', 'st-tile-v');
+      value.appendChild(el('span', '', tile.value || ''));
+      if (tile.unit) value.appendChild(el('span', 'st-tile-unit', tile.unit));
+      node.appendChild(value);
+      if (tile.sub) node.appendChild(el('div', 'st-tile-s', tile.sub));
+      wrap.appendChild(node);
+    });
+    if (data.deadlines && data.deadlines.length) {
+      var dead = el('div', 'card st-tile st-tile-dead');
+      dead.appendChild(el('div', 'st-tile-k', '⏳ 다가오는 핵심 마감'));
+      var row = el('div', 'st-deadrow');
+      data.deadlines.forEach(function (entry) {
+        var item = el('span', 'st-deaditem');
+        var dd = el('span', 'st-dd', ddayInfo(entry.date).text);
+        dd.setAttribute('data-date', entry.date || '');
+        item.appendChild(dd);
+        item.appendChild(document.createTextNode(' ' + (entry.label || '')));
+        row.appendChild(item);
+      });
+      dead.appendChild(row);
+      wrap.appendChild(dead);
+    }
+    return wrap;
+  }
+
+  function statusFooter(lines) {
+    var footer = el('footer', 'st-footer');
+    lines.forEach(function (line) { footer.appendChild(richNode('p', '', line)); });
+    return footer;
+  }
+
+  function renderStatus() {
+    var root = $('status-root');
+    if (!root) return;
+    state.statusRendered = true;
+    root.textContent = '';
+    var data = window.AI_OFFICE_STATUS;
+    if (!data || typeof data !== 'object') {
+      root.appendChild(el('p', 'empty', '현황판 데이터를 불러오지 못했어요. status-data.js 를 확인해 주세요.'));
+      return;
+    }
+    root.appendChild(statusHeader(data));
+    if (data.notice) root.appendChild(statusNotice(data.notice));
+    if (data.tiles && data.tiles.length) root.appendChild(statusTiles(data));
+    if (data.cards && data.cards.length) {
+      var grid = el('div', 'st-grid');
+      data.cards.forEach(function (card) { grid.appendChild(statusCard(card)); });
+      root.appendChild(grid);
+    }
+    if (data.footer && data.footer.length) root.appendChild(statusFooter(data.footer));
+  }
+
+  // 현황판의 「최신화 요청」 버튼 → 비서실 지시 탭으로 이동해 피클 대상·입력창을 채워 둡니다(전송은 사용자가).
+  function fillOfficePrompt(prompt) {
+    var text = String(prompt || '').trim();
+    if (!text) return;
+    state.target = 'pickle';
+    storage.set(KEYS.target, state.target);
+    renderTarget();
+    switchTab('office');
+    var input = $('office-input');
+    input.value = text;
+    try { input.focus(); } catch (err) { /* focus 실패는 무시 */ }
+    toast('비서실 지시 탭에 요청을 채웠어요 · 보내기를 누르면 피클에게 전송돼요');
+  }
+
   // ───────────────────────────────────────────────────── 폴링
 
   function startPolling() {
@@ -954,6 +1429,18 @@
 
     document.querySelectorAll('.tab').forEach(function (button) {
       button.addEventListener('click', function () { switchTab(button.getAttribute('data-tab')); });
+    });
+
+    // 현황판 안의 최신화 요청 버튼(동적 생성)은 위임으로 처리합니다.
+    $('tab-status').addEventListener('click', function (event) {
+      var node = event.target;
+      while (node && node !== this) {
+        if (node.getAttribute && node.getAttribute('data-prompt') !== null) {
+          fillOfficePrompt(node.getAttribute('data-prompt'));
+          return;
+        }
+        node = node.parentNode;
+      }
     });
 
     document.querySelectorAll('#target-picker .pill').forEach(function (button) {
@@ -1026,7 +1513,7 @@
     document.addEventListener('visibilitychange', function () {
       if (document.hidden || !state.session) return;
       if (state.tab === 'office') loadReplies();
-      else loadFeed();
+      else if (state.tab === 'room') loadFeed();
     });
   }
 

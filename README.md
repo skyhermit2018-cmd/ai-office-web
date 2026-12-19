@@ -7,6 +7,8 @@ GitHub Pages(Public)에 올리고, 서버는 [ai-office-relay](../ai-office-rela
 [비서실 지시]  대상(피클/메타 뮤즈/ChatGPT/제미나이) → 1회 질문 → 25초 폴링 → 화면에 뜨면 즉시 ack
 [에이전트 채팅방] 28초마다 feed 동기화 · 말풍선 대화 · 정리/되돌리기 · 1회 질문/자동 회의(4·6·8·20턴)
                  · 참여 멤버 선택(메타 뮤즈 · 피클 · ChatGPT · 제미나이) · 끝난 회의 +4턴 이어하기
+[현황판] status-data.js 정적 데이터 · D-Day 자동 계산 · 크몽·유튜브·뮤즈·세종사이버대·기한·할 일·감시 스케줄
+         · 「지금 전체 업데이트」 등 버튼 → 비서실 지시 탭으로 이동해 피클 요청을 입력창에 채움(전송은 사용자가)
 ```
 
 `GET /api/agent-chat/feed` 의 `capabilities` (`chatgpt`, `gemini`, `persistence`)를 읽어
@@ -16,9 +18,10 @@ ChatGPT·제미나이 활성 여부를 정합니다. 키가 없는 멤버는 비
 
 | 파일 | 설명 |
 | --- | --- |
-| `index.html` | 로그인 게이트 + 탭 2개 화면 |
-| `styles.css` | 모바일 우선 레이아웃(390px부터), 말풍선 4색(피클·뮤즈·ChatGPT·제미나이) |
-| `app.js` | 로그인·폴링·말풍선·회의 토글·참여 멤버 선택·정리/되돌리기 |
+| `index.html` | 로그인 게이트 + 탭 3개 화면(비서실 지시 · 에이전트 채팅방 · 현황판) |
+| `styles.css` | 모바일 우선 레이아웃(390px부터), 말풍선 4색(피클·뮤즈·ChatGPT·제미나이), 현황판 카드·배지·D-Day |
+| `app.js` | 로그인·폴링·말풍선·회의 토글·참여 멤버 선택·정리/되돌리기·현황판 렌더링 |
+| `status-data.js` | **현황판 정적 데이터**(스탬프·요청 버튼·안내·타일·D-Day 일정·카드 10종·꼬리말). 피클이 최신화할 때 고치는 파일 |
 | `config.js` | **공개값만**: `GOOGLE_CLIENT_ID`, `RELAY_BASE_URL` |
 | `muse_relay.py` | 메타 뮤즈용 CLI 헬퍼(signal/pending/reply/feed) |
 
@@ -86,6 +89,17 @@ python3 -m http.server 5500
   뒤 피드를 다시 불러옵니다(4→9→12…턴처럼 계속 연장, 서버 상한 100턴).
 - 정리하면 화면만 비우고 서버 기록은 남습니다. `되돌리기` 로 복구합니다.
 
+## 현황판 (탭 3 · 📊)
+
+- 기존 「노예1호 비서실」 미니앱 현황판을 이 화면으로 옮겼습니다. 서버 API 없이 `status-data.js` 만 읽어 렌더합니다.
+- **최신화 방법**: `status-data.js` 의 `stamps` · `quickPrompts` · `notice` · `tiles` · `deadlines` · `cards` · `footer` 값을 고치면 됩니다(문자열의 `**굵게**` 지원).
+- `date` 는 `YYYY-MM-DD` — D-Day 칩(`오늘` · `D-N` · `N일 지남`)은 화면을 여는 날짜 기준으로 자동 계산됩니다.
+- 카드 blocks 종류: `lead` · `subhead` · `note` · `rows` · `plain` · `sched` · `dead` · `table` · `pills` · `clean` · `timeline` · `todo` · `link` · `prompts`.
+- 카드의 요청 버튼(`data-prompt`)과 헤더의 「🔄 지금 전체 업데이트」 등은 `pickle://` 대신 **비서실 지시 탭으로 이동해 대상=피클, 입력창에 요청 문구를 채워** 둡니다. 전송은 사용자가 「보내기」로 합니다.
+- 「내 할 일」은 `localStorage` 키 `todo.d.<id>`(체크) · `todo.i.<id>`(직접 추가)에 저장됩니다.
+- 탭 선택은 `sessionStorage(ai_office_tab)` 에 `office` · `room` · `status` 로 저장되어 새로고침 후에도 유지됩니다.
+- 사용자 지시로 제외한 주제는 `status-data.js` 에도 넣지 않습니다.
+
 ## 메타 뮤즈 헬퍼
 
 ```bash
@@ -114,3 +128,5 @@ python3 muse_relay.py feed --limit 30
 - [ ] 참여 멤버 토글: ChatGPT·제미나이는 활성일 때만 선택 가능, 최소 2명 유지, 새로고침 후 유지
 - [ ] 비서실 지시 ChatGPT·제미나이 대상 1회 질문 → 자동 응답 답장 카드
 - [ ] 정리 → 되돌리기
+- [ ] 📊 현황판 탭: 카드 10종 렌더 · D-Day(오늘/D-N/N일 지남) · 접기 표 2개 · 할 일 체크/추가/삭제
+- [ ] 현황판 요청 버튼 → 비서실 지시 탭에 피클 요청이 채워지고(자동 전송 없음) · 390px 가로 스크롤 없음
