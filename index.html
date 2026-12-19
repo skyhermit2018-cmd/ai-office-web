@@ -57,6 +57,9 @@
       <button id="tab-btn-status" class="tab" role="tab" aria-selected="false" data-tab="status">
         📊 현황판
       </button>
+      <button id="tab-btn-team2" class="tab" role="tab" aria-selected="false" data-tab="team2">
+        👥 2팀(키링·브이)
+      </button>
     </nav>
 
     <main class="main">
@@ -142,6 +145,149 @@
       <section id="tab-status" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-btn-status">
         <div id="status-root" class="pad st-wrap"></div>
       </section>
+
+      <!-- 탭 4: 2팀(키링·브이) — 1팀과 완전 분리된 별도 큐(/api/team2/*) -->
+      <section id="tab-team2" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-btn-team2">
+        <div class="pad t2-wrap">
+          <!-- 2팀 역할 안내 카드 -->
+          <section class="card t2-roles" id="team2-roles-card" aria-label="2팀 역할 안내">
+            <div class="t2-roles-head">
+              <span class="t2-roles-title">👥 2팀 역할</span>
+              <span class="t2-roles-chip">1팀과 분리 운영</span>
+            </div>
+            <div class="t2-role-grid">
+              <div class="t2-role t2-role-keyring">
+                <div class="t2-role-top">
+                  <span class="t2-role-emoji">🔑</span>
+                  <b>키링</b>
+                  <span class="t2-role-tag">기획·리서치</span>
+                </div>
+                <p>신규 아이디어 발굴 · 트렌드·경쟁사 리서치 · 소비자 눈높이 초안/카피</p>
+              </div>
+              <div class="t2-role t2-role-vooy">
+                <div class="t2-role-top">
+                  <span class="t2-role-emoji">🌊</span>
+                  <b>브이(부이)</b>
+                  <span class="t2-role-tag">일정·체크리스트</span>
+                </div>
+                <p>실행 가능성 검토 · 단계별 할 일·체크리스트 · 생활/일정 실무 구조화</p>
+              </div>
+            </div>
+            <p class="hint t2-roles-note">💡 2팀은 1팀(피클·뮤즈·ChatGPT·제미나이)과 분리되어 아이디어를 숙성하고, <b>대표님 승인 시 1팀 실행으로 넘깁니다.</b></p>
+          </section>
+
+          <!-- 2팀 새 지시 · 회의 시작 -->
+          <section class="card t2-form-card" id="team2-form-card">
+            <div class="section-head t2-head"><h2>2팀 새 지시 · 회의 시작</h2></div>
+            <label class="field-label" for="team2-topic">주제</label>
+            <input id="team2-topic" class="t2-input" type="text" maxlength="100" placeholder="예: 선불폰 쇼츠 유입 아이디어 숙성" />
+            <label class="field-label" for="team2-message">내용 (안건)</label>
+            <textarea id="team2-message" class="t2-input" rows="3" placeholder="키링과 브이에게 함께 검토할 안건을 적어 주세요."></textarea>
+            <p class="field-label" id="team2-mode-label">참여 방식</p>
+            <div class="pill-row" id="team2-mode-picker" role="group" aria-label="2팀 참여 방식">
+              <button type="button" class="pill active" data-team2-mode="keyring_vooy">🔑↔🌊 키링↔브이 자동 회의</button>
+              <button type="button" class="pill" data-team2-mode="keyring_only">🔑 키링 단독</button>
+              <button type="button" class="pill" data-team2-mode="vooy_only">🌊 브이 단독</button>
+            </div>
+            <div class="pill-row t2-turns" id="team2-turns-picker" role="group" aria-label="2팀 회의 턴 수">
+              <button type="button" class="pill mini active" data-team2-turns="4">4턴</button>
+              <button type="button" class="pill mini" data-team2-turns="6">6턴</button>
+              <button type="button" class="pill mini" data-team2-turns="8">8턴</button>
+              <button type="button" class="pill mini" data-team2-turns="20">20턴</button>
+            </div>
+            <div class="row-between">
+              <span class="hint" id="team2-form-hint">첫 차례는 키링이에요 · 답장 링크가 발급돼요</span>
+              <button id="team2-send" type="button" class="primary-btn">2팀 회의 시작</button>
+            </div>
+          </section>
+
+          <!-- 키링 · 브이 연결 가이드 & 원클릭 복사 -->
+          <section class="card t2-guide-card" id="team2-guide-card">
+            <div class="section-head t2-head">
+              <h2>키링 · 브이 연결 가이드</h2>
+              <button id="team2-refresh" type="button" class="ghost-btn tiny">새로고침</button>
+            </div>
+            <p class="hint t2-guide-lead">대기 중인 차례마다 전용 답장 링크가 있어요. 링크를 키링·브이 앱에 붙여넣거나, 대표님이 링크를 열어 답장을 대신 붙여넣어도 바로 릴레이돼요.</p>
+            <p id="team2-pending-empty" class="empty">지금 대기 중인 2팀 항목이 없어요.<br />위에서 새 지시를 보내면 키링/브이용 전용 답장 링크가 여기에 나타나요.</p>
+            <div id="team2-pending-list" class="t2-pending-list"></div>
+            <details class="t2-api-details" id="team2-api-details">
+              <summary>🔌 향후 키링·브이 직접 HTTP 연동용 엔드포인트 안내</summary>
+              <div class="t2-api-body">
+                <p class="hint">키링·브이 쪽에서 아래 주소로 직접 조회/답장할 수 있어요(로그인 없이 유효한 <code>reply_token</code> 또는 <code>X-API-Key</code> 사용).</p>
+                <pre id="team2-api-endpoints" class="t2-code"></pre>
+              </div>
+            </details>
+          </section>
+
+          <!-- 2팀 전용 피드 / 회의록 -->
+          <div class="section-head t2-head">
+            <h2>2팀 회의록 · 피드 <span id="team2-count" class="count-chip hidden">0</span></h2>
+            <span class="hint" id="team2-status" aria-live="polite">연결 확인 중…</span>
+          </div>
+          <div id="team2-feed" class="t2-feed" aria-live="polite"></div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- ────────────────────── 2팀 전용 답장 미니뷰 (?team2_token=...) ────────────────────── -->
+  <div id="reply-screen" class="screen reply-screen hidden">
+    <header class="topbar reply-topbar">
+      <div class="topbar-left">
+        <span class="brand-dot"></span>
+        <span class="app-name">AI 비서실 · 2팀 전용 답장</span>
+      </div>
+      <div class="topbar-right">
+        <span id="reply-badge" class="t2-badge"></span>
+      </div>
+    </header>
+    <main class="reply-main" id="reply-main">
+      <p id="reply-loading" class="empty reply-loading">답장 링크를 확인하는 중…</p>
+
+      <div id="reply-error" class="card t2-reply-error hidden"></div>
+
+      <div id="reply-content" class="hidden">
+        <section class="card t2-reply-card">
+          <div id="reply-meta" class="t2-reply-meta"></div>
+          <h1 id="reply-topic" class="t2-reply-topic"></h1>
+          <p class="field-label">안건</p>
+          <p id="reply-agenda" class="t2-reply-agenda"></p>
+          <p class="field-label">이번 차례 질문</p>
+          <div id="reply-message" class="t2-reply-message"></div>
+        </section>
+
+        <section id="reply-context-wrap" class="card t2-context-card hidden">
+          <p class="field-label">앞선 논의</p>
+          <div id="reply-context"></div>
+        </section>
+
+        <section id="reply-answer-card" class="card t2-answer-card">
+          <label class="field-label" for="reply-input" id="reply-input-label">내 답장</label>
+          <textarea id="reply-input" rows="6" placeholder="답장을 입력해 주세요."></textarea>
+          <div class="row-between">
+            <span class="hint" id="reply-hint">제출하면 2팀 피드에 바로 반영돼요</span>
+            <button id="reply-submit" type="button" class="primary-btn">답장 제출</button>
+          </div>
+        </section>
+
+        <section id="reply-done-card" class="card t2-done-card hidden">
+          <p class="field-label">제출된 답장</p>
+          <p id="reply-done-text" class="t2-reply-agenda"></p>
+          <p id="reply-done-note" class="hint"></p>
+        </section>
+
+        <section id="reply-next-card" class="card t2-next-card hidden">
+          <p class="field-label">다음 차례</p>
+          <p id="reply-next-text" class="t2-next-text"></p>
+          <div class="t2-link-box"><code id="reply-next-link-text"></code></div>
+          <div class="row-between">
+            <button id="reply-next-copy-link" type="button" class="ghost-btn tiny">🔗 다음 턴 링크 복사</button>
+            <button id="reply-next-copy-prompt" type="button" class="ghost-btn tiny">📋 프롬프트+링크 복사</button>
+          </div>
+        </section>
+
+        <p class="hint reply-foot">이 링크는 이번 차례 전용 단기 링크예요. <a href="./">대시보드 열기</a></p>
+      </div>
     </main>
   </div>
 
