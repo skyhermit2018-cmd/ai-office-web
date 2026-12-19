@@ -3,6 +3,8 @@
  * - Google 로그인 → 24시간 세션 토큰(sessionStorage)
  * - 비서실 지시: 대상(피클/메타 뮤즈) 선택 → 1회 질문 → 25초 폴링 → 화면에 뜨면 즉시 ack
  * - 에이전트 채팅방: 28초마다 feed 동기화, 말풍선 대화, 정리·되돌리기, 1회/자동 회의 토글
+ * - 끝난 자동 회의(최신 턴 done · turns_left 0 · pending 없음)에는 '+4턴 이어하기' 버튼
+ *   → POST /api/agent-chat/continue { meeting_id, extra_turns: 4 } 후 feed 갱신
  *
  * 여기에는 공개값만 씁니다(config.js). 비밀값은 절대 들어가지 않습니다.
  */
@@ -23,7 +25,8 @@
   };
 
   var POLL_MS = { office: 25000, room: 28000 };
-  var TURN_CHOICES = [4, 6, 8];
+  var TURN_CHOICES = [4, 6, 8, 20];
+  var CONTINUE_EXTRA_TURNS = 4;
 
   var storage = {
     get: function (key) {
@@ -486,12 +489,77 @@
       return;
     }
 
+    var continueId = finishedMeetingId(visible);
+    var continueAfterId = null;
+    if (continueId) {
+      for (var k = visible.length - 1; k >= 0; k -= 1) {
+        if (visible[k].meeting_id === continueId) { continueAfterId = visible[k].id; break; }
+      }
+    }
+
     visible.forEach(function (item) {
       appendFeedItem(list, item);
+      if (continueAfterId && item.id === continueAfterId) appendContinueRow(list, continueId);
     });
 
     if (stick) list.scrollTop = list.scrollHeight;
     else list.scrollTop = previousTop;
+  }
+
+  // 마지막(최신) 자동 회의가 마지막 턴까지 안료됐고 대기 중인 턴이 없으면 그 meeting_id.
+  function finishedMeetingId(visible) {
+    var lastMeetingId = null;
+    for (var i = visible.length - 1; i >= 0; i -= 1) {
+      if (visible[i].meeting_id) { lastMeetingId = visible[i].meeting_id; break; }
+    }
+    if (!lastMeetingId) return null;
+
+    var latest = null;
+    var hasPending = false;
+    for (var j = 0; j < state.feed.length; j += 1) {
+      var item = state.feed[j];
+      if (item.meeting_id !== lastMeetingId) continue;
+      latest = item;
+      if (item.status === 'pending') hasPending = true;
+    }
+    if (!latest || hasPending) return null;
+    if (latest.status !== 'done' || latest.turns_left !== 0) return null;
+    return lastMeetingId;
+  }
+
+  function appendContinueRow(list, meetingId) {
+    var row = el('div', 'continue-row');
+    var button = el('button', 'continue-btn', '+' + CONTINUE_EXTRA_TURNS + '턴 이어하기');
+    button.type = 'button';
+    button.setAttribute('data-continue-meeting', meetingId);
+    button.title = '끝난 회의에 ' + CONTINUE_EXTRA_TURNS + '턴을 더 이어갑니다';
+    row.appendChild(button);
+    list.appendChild(row);
+  }
+
+  function continueMeeting(meetingId, button) {
+    if (!meetingId || state.busy || !state.session) return;
+    state.busy = true;
+    if (button) button.disabled = true;
+
+    api('/api/agent-chat/continue', {
+      method: 'POST',
+      body: { meeting_id: meetingId, extra_turns: CONTINUE_EXTRA_TURNS }
+    }).then(function () {
+      markOnline();
+      state.forceScroll = true;
+      toast(CONTINUE_EXTRA_TURNS + '턴을 더 이어서 회의를 계속해요');
+      return loadFeed();
+    }).catch(function (error) {
+      if (error && error.message === 'meeting_still_pending') {
+        toast('이미 이어서 진행 중인 회의예요');
+        return loadFeed();
+      }
+      handleError(error, true);
+    }).then(function () {
+      state.busy = false;
+      if (button) button.disabled = false;
+    });
   }
 
   function appendFeedItem(list, item) {
@@ -731,6 +799,18 @@
 
     $('room-clear').addEventListener('click', clearChat);
     $('room-undo-btn').addEventListener('click', undoClear);
+
+    // 끝난 회의의 '+4턴 이어하기' 버튼은 렌더링 때 동적으로 생기므로 위임으로 처리합니다.
+    $('chat-list').addEventListener('click', function (event) {
+      var node = event.target;
+      while (node && node !== this) {
+        if (node.getAttribute && node.getAttribute('data-continue-meeting')) {
+          continueMeeting(node.getAttribute('data-continue-meeting'), node);
+          return;
+        }
+        node = node.parentNode;
+      }
+    });
 
     document.addEventListener('visibilitychange', function () {
       if (document.hidden || !state.session) return;
