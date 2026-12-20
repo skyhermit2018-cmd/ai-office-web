@@ -211,18 +211,18 @@ textarea { font: inherit; color: inherit; }
 }
 .tiny { padding: 5px 10px; font-size: 11.5px; }
 
-/* 탭 — 모바일에서는 2행(2+3), 620px 이상에서는 5열 한 줄 */
+/* 탭 — 모바일에서는 2행(2+4), 620px 이상에서는 6열 한 줄 */
 .tabs {
   flex: 0 0 auto;
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: 4px;
   padding: 8px 10px;
   background: #111113;
 }
 
 .tab {
-  grid-column: span 2;
+  grid-column: span 3;
   border: 0;
   background: transparent;
   color: #a1a1aa;
@@ -235,7 +235,7 @@ textarea { font: inherit; color: inherit; }
   text-overflow: ellipsis;
   min-width: 0;
 }
-.tab:nth-child(1), .tab:nth-child(2) { grid-column: span 3; }
+.tab:nth-child(1), .tab:nth-child(2) { grid-column: span 6; }
 .tab.active { background: #fff; color: #111113; }
 
 .main { flex: 1 1 auto; min-height: 0; display: flex; }
@@ -549,7 +549,7 @@ textarea { font: inherit; color: inherit; }
 
 .msg-row { display: flex; width: 100%; }
 .msg-row.me { justify-content: flex-end; }
-.msg-row.pickle, .msg-row.muse, .msg-row.chatgpt, .msg-row.gemini, .msg-row.keyring, .msg-row.vooy { justify-content: flex-start; }
+.msg-row.pickle, .msg-row.muse, .msg-row.chatgpt, .msg-row.gemini, .msg-row.keyring, .msg-row.vooy, .msg-row.dots { justify-content: flex-start; }
 
 .bubble-wrap { max-width: 84%; min-width: 0; }
 
@@ -576,6 +576,7 @@ textarea { font: inherit; color: inherit; }
 .speaker.gemini .avatar { background: #d3e1ff; }
 .speaker.keyring .avatar { background: #fde68a; }
 .speaker.vooy .avatar { background: #bfdbfe; }
+.speaker.dots .avatar { background: #ddd6fe; }
 
 .bubble {
   position: relative;
@@ -622,6 +623,11 @@ textarea { font: inherit; color: inherit; }
 .msg-row.vooy .bubble {
   background: #dbeafe;
   color: #1e3a8a;
+  border-top-left-radius: 5px;
+}
+.msg-row.dots .bubble {
+  background: #ede9fe;
+  color: #3b1f7a;
   border-top-left-radius: 5px;
 }
 
@@ -822,7 +828,7 @@ textarea { font: inherit; color: inherit; }
     box-shadow: 0 0 40px rgba(0, 0, 0, .06);
   }
   .chat-list { padding: 16px 18px 8px; }
-  .tabs { grid-template-columns: 1.05fr 1.3fr 0.8fr 0.72fr 0.72fr; }
+  .tabs { grid-template-columns: 1.05fr 1.3fr 0.8fr 0.72fr 0.72fr 0.72fr; }
   .tab, .tab:nth-child(1), .tab:nth-child(2) { grid-column: auto; }
   .t2-feed { padding-left: 2px; padding-right: 2px; }
 }
@@ -1237,7 +1243,7 @@ textarea { font: inherit; color: inherit; }
   .st-sched li { grid-template-columns: 44px minmax(0, 1fr) auto; gap: 7px; }
 }
 
-/* ═════════════════════════════ 2팀(키링·브이) 탭 4 ═════════════════════════════ */
+/* ═══════════════════════════ 2팀(키링·브이·닷츠) 탭 4~6 ═══════════════════════════ */
 .t2-wrap {
   display: flex;
   flex-direction: column;
@@ -1282,6 +1288,7 @@ textarea { font: inherit; color: inherit; }
 }
 .t2-role-keyring { background: #fff7e0; border-color: #f3dca4; }
 .t2-role-vooy { background: #eaf2ff; border-color: #c3d7fb; }
+.t2-role-dots { background: #f3e8ff; border-color: #d8b4fe; }
 .t2-role-top {
   display: flex;
   align-items: center;
@@ -1310,12 +1317,14 @@ textarea { font: inherit; color: inherit; }
 }
 .t2-roles-note { margin: 9px 1px 0; }
 
-/* 키링·브이 단일 전용 카드 */
+/* 키링·브이·닷츠 단일 전용 카드 */
 .t2-roles-single .t2-role { width: 100%; }
 .t2-roles-single.keyring { background: linear-gradient(135deg, #fffdf5 0%, #fff7e0 100%); }
 .t2-roles-single.vooy { background: linear-gradient(135deg, #f7fbff 0%, #eaf2ff 100%); }
+.t2-roles-single.dots { background: linear-gradient(135deg, #fbf7ff 0%, #f3e8ff 100%); }
 .t2-roles-chip.keyring { color: #713f12; background: #fef3c7; border-color: #f3d58a; }
 .t2-roles-chip.vooy { color: #1e3a8a; background: #dbeafe; border-color: #bfd5fb; }
+.t2-roles-chip.dots { color: #5b21b6; background: #ede9fe; border-color: #d8b4fe; }
 .t2-inline-link {
   border: 0;
   background: transparent;
@@ -1328,6 +1337,7 @@ textarea { font: inherit; color: inherit; }
 }
 .primary-btn.keyring { background: #b45309; }
 .primary-btn.vooy { background: #1d4ed8; }
+.primary-btn.dots { background: #6d28d9; }
 
 /* 새 지시 폼 */
 .t2-form-card .field-label { margin-top: 11px; }
@@ -1360,6 +1370,7 @@ textarea.t2-input { resize: vertical; min-height: 76px; }
   min-width: 0;
 }
 .t2-pending-card.target-vooy { border-left-color: #2563eb; }
+.t2-pending-card.target-dots { border-left-color: #7c3aed; }
 .t2-pending-top {
   display: flex;
   align-items: center;
@@ -1379,6 +1390,7 @@ textarea.t2-input { resize: vertical; min-height: 76px; }
 }
 .t2-badge.keyring { background: #fef3c7; color: #713f12; border: 1px solid #f3d58a; }
 .t2-badge.vooy { background: #dbeafe; color: #1e3a8a; border: 1px solid #bfd5fb; }
+.t2-badge.dots { background: #ede9fe; color: #5b21b6; border: 1px solid #d8b4fe; }
 .t2-badge.president { background: var(--kakao); color: #17171a; border: 1px solid #e6cf00; }
 .t2-badge.turn { background: #fff; color: var(--ink-2); border: 1px solid var(--line); }
 .t2-pending-topic {
@@ -1661,6 +1673,7 @@ textarea.t2-input { resize: vertical; min-height: 76px; }
 .handoff-choice span { font-size: 11px; color: var(--ink-2); line-height: 1.45; }
 .handoff-choice.keyring { background: #fff7e0; border-color: #f3dca4; }
 .handoff-choice.vooy { background: #eaf2ff; border-color: #c3d7fb; }
+.handoff-choice.dots { background: #f3e8ff; border-color: #d8b4fe; }
 .handoff-choice.meeting { background: #f4f1fb; border-color: #ded2fb; }
 .handoff-choice:active { transform: translateY(1px); }
 .handoff-choice:disabled { opacity: .45; }
@@ -1692,12 +1705,76 @@ textarea.t2-input { resize: vertical; min-height: 76px; }
 }
 .handoff-go-btn:active { transform: translateY(1px); background: #f4f1fb; }
 
+/* 🎓 ChatGPT 2팀 고문 코멘트 */
+.t2-advisor-btn {
+  align-self: center;
+  border: 1px solid #0f766e;
+  background: #ecfdf5;
+  color: #115e59;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font-size: 12.5px;
+  font-weight: 800;
+  min-height: 36px;
+  max-width: 100%;
+  white-space: normal;
+  box-shadow: 0 1px 2px rgba(20, 20, 25, .06);
+}
+.t2-advisor-btn:active { transform: translateY(1px); background: #d1fae5; }
+.t2-advisor-btn:disabled, .t2-advisor-btn.busy { opacity: .65; }
+.t2-advisor-card {
+  align-self: stretch;
+  margin: 2px 4px 0;
+  padding: 10px 12px;
+  border: 1px solid #99f6e4;
+  border-left: 4px solid #0d9488;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #f0fdfa 0%, #ecfdf5 100%);
+  max-width: 100%;
+  min-width: 0;
+}
+.t2-advisor-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+.t2-advisor-badge {
+  display: inline-flex;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #115e59;
+  background: #ccfbf1;
+  border: 1px solid #5eead4;
+  border-radius: 999px;
+  padding: 3px 9px;
+  white-space: nowrap;
+}
+.t2-advisor-time { font-size: 10.5px; color: var(--muted); }
+.t2-advisor-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: #134e4a;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.t2-advisor-focus {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: #0f766e;
+  overflow-wrap: anywhere;
+}
+.team1-advisor-note { margin: -2px 0 8px; }
+
 .st-teams-card { padding: 13px 13px 12px; min-width: 0; }
 .st-teams-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 9px; }
 .st-teams-title { margin: 0; font-size: 14.5px; font-weight: 800; letter-spacing: -0.01em; }
 .st-teams-sync { margin-left: auto; font-size: 10.5px; }
 .st-teams-empty { margin: 4px 0 0; }
-.st-teams-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.st-teams-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .st-teams-grid .st-team-box.team1 { grid-column: 1 / -1; }
 .st-team-box {
   display: flex;
@@ -1716,11 +1793,13 @@ textarea.t2-input { resize: vertical; min-height: 76px; }
 .st-team-box.team2 { border-left: 4px solid #3f2d7a; }
 .st-team-box.keyring { border-left: 4px solid #d97706; }
 .st-team-box.vooy { border-left: 4px solid #2563eb; }
+.st-team-box.dots { border-left: 4px solid #7c3aed; }
 .st-team-box.keyring .st-team-go { color: #b45309; }
 .st-team-box.vooy .st-team-go { color: #1d4ed8; }
+.st-team-box.dots .st-team-go { color: #6d28d9; }
 .st-team-box:active { transform: translateY(1px); background: #f4f4f0; }
 .st-team-top { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
-.st-team-name { font-size: 12.5px; font-weight: 800; }
+.st-team-name { font-size: 12.5px; font-weight: 800; overflow-wrap: anywhere; }
 .st-team-role { font-size: 10px; color: var(--muted); overflow-wrap: anywhere; }
 .st-team-stat { display: flex; flex-wrap: wrap; align-items: baseline; gap: 5px 7px; margin-top: 3px; }
 .st-team-pending { font-size: 15px; font-weight: 800; }
@@ -1739,7 +1818,7 @@ textarea.t2-input { resize: vertical; min-height: 76px; }
 .st-team-go { margin-top: 4px; font-size: 10.5px; font-weight: 800; color: #3f2d7a; }
 .st-team-box.team1 .st-team-go { color: #0b7d55; }
 @media (min-width: 620px) {
-  .st-teams-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .st-teams-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .st-teams-grid .st-team-box.team1 { grid-column: auto; }
 }
 @media (max-width: 359px) {

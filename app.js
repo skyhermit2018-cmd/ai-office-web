@@ -1,21 +1,25 @@
 /**
  * AI 비서실 대시보드 (GitHub Pages)
  * - Google 로그인 → 24시간 세션 토큰(sessionStorage)
- * - 비서실 지시: 대상(피클/메타 뮤즈/ChatGPT/제미나이) 선택 → 1회 질문 → 25초 폴링 → 화면에 뜨면 즉시 ack
+ * - 1팀 자문은 제미나이(Gemini) 전담, ChatGPT 는 2팀(키링·브이·닷츠) 전담 고문으로 이동
+ *   (예전 1팀의 ChatGPT 답장·참여 기록은 sourceInfo 로 그대로 표시 — 하위 호환)
+ * - 비서실 지시: 대상(피클/메타 뮤즈/제미나이) 선택 → 1회 질문 → 25초 폴링 → 화면에 뜨면 즉시 ack
  * - 에이전트 채팅방: 28초마다 feed 동기화, 말풍선 대화, 정리·되돌리기, 1회/자동 회의 토글
- * - 자동 회의 참여 멤버(메타 뮤즈 · 피클 · ChatGPT · 제미나이) 선택 — capabilities 로 활성 여부 판단
+ * - 자동 회의 참여 멤버(메타 뮤즈 · 피클 · 제미나이) 선택 — capabilities 로 활성 여부 판단
  * - 끝난 자동 회의(최신 턴 done · turns_left 0 · pending 없음)에는 '+4턴 이어하기' 버튼
  *   → POST /api/agent-chat/continue { meeting_id, extra_turns: 4 } 후 feed 갱신
  * - 현황판: status-data.js 의 정적 데이터를 탭 3에 렌더링(D-Day 자동 계산 · 할 일 localStorage 체크 ·
  *   최신화 요청 버튼은 비서실 지시 탭으로 이동해 피클 요청을 입력창에 채워 줌)
- * - 2팀(키링·브이) 분리 탭: 1팀과 완전히 분리된 /api/team2/* 큐를
- *   🔑 키링 전용 탭(target=keyring, mode=keyring_only)과 🌊 브이 전용 탭(target=vooy, mode=vooy_only)으로 나눠 보여 줍니다.
+ * - 2팀(키링·브이·닷츠) 분리 탭: 1팀과 완전히 분리된 /api/team2/* 큐를
+ *   🔑 키링(target=keyring, mode=keyring_only) · 🌊 브이(target=vooy, mode=vooy_only) ·
+ *   🟣 닷츠(target=dots, mode=dots_only) 세 개의 독립 탭으로 나눠 보여 줍니다.
  *   각 탭은 자기 대상의 호출 폼·대기 링크/프롬프트 복사 카드·피드만 표시하고, 키링↔브이 회의(keyring_vooy)는
- *   각 차례의 대상 탭에 표시합니다. 피드 카드에는 「📤 1팀으로 넘기기」+「➡️ 상대에게 넘기기」가 있습니다.
+ *   각 차례의 대상 탭에 표시합니다. 피드 카드에는 「🎓 ChatGPT 고문 의견 받기」(POST /api/team2/advisor-comment) ·
+ *   「📤 1팀으로 넘기기」 · 「➡️ 다른 2팀 멤버에게 넘기기」가 있습니다.
  * - 1팀 ↔ 2팀 양방향 이관: 2팀 회의 카드 「📤 1팀으로 넘기기」 → POST /api/team2/handoff-to-team1,
- *   1팀 회의/지시 카드 「📥 넘기기」 → 대상 선택 모달(키링/브이/키링↔브이 4턴) → POST /api/muse-chat/handoff-to-team2
+ *   1팀 회의/지시 카드 「📥 넘기기」 → 대상 선택 모달(키링/브이/닷츠/키링↔브이 4턴) → POST /api/muse-chat/handoff-to-team2
  *   (답장 링크 즉시 발급 → 선택한 에이전트 탭 이동)
- * - 현황판 상단 「1팀 · 🔑 키링 · 🌊 브이 실시간 현황」 카드: /api/agent-chat/feed + /api/team2/feed 라이브 대기·진행·최근 완료(클릭 시 각 탭 이동)
+ * - 현황판 상단 「1팀 · 🔑 키링 · 🌊 브이 · 🟣 닷츠 실시간 현황」 카드: /api/agent-chat/feed + /api/team2/feed 라이브 대기·진행·최근 완료(클릭 시 각 탭 이동)
  * - ?team2_token=... 전용 답장 미니뷰: Google 로그인 없이 해당 차례 안건·문맥·답장 입력창을 바로 표시
  *
  * 여기에는 공개값만 씁니다(config.js). 비밀값은 절대 들어가지 않습니다.
@@ -39,31 +43,39 @@
 
   var POLL_MS = { office: 25000, room: 28000, team2: 28000 };
   var TURN_CHOICES = [4, 6, 8, 20];
-  var TEAM2_MODES = ['keyring_vooy', 'keyring_only', 'vooy_only'];
+  var TEAM2_MODES = ['keyring_vooy', 'keyring_only', 'vooy_only', 'dots_only'];
   var TEAM2_TARGETS = [
     {
-      id: 'keyring', key: 'keyring', emoji: '🔑', name: '키링', role: '기획·리서치',
+      id: 'keyring', key: 'keyring', emoji: '🔑', name: '키링', role: '기획·리서치', shortRole: '기획·리서치',
       tab: 'keyring', mode: 'keyring_only',
-      desc: '신규 아이디어 발굴 · 트렌드·경쟁사 리서치 · 소비자 눈높이 초안/카피'
+      desc: '신규 아이디어 발굴 · 트렌드·경쟁사 리서치 · 소비자 눈높이 초안/카피',
+      request: '신규 아이디어 발굴 · 트렌드·경쟁사 리서치 · 소비자 눈높이 초안·카피 관점에서 제안해 주세요.'
     },
     {
-      id: 'vooy', key: 'vooy', emoji: '🌊', name: '브이', role: '일정·체크리스트',
+      id: 'vooy', key: 'vooy', emoji: '🌊', name: '브이', role: '일정·체크리스트', shortRole: '일정·체크리스트',
       tab: 'vooy', mode: 'vooy_only',
-      desc: '실행 가능성 검토 · 단계별 할 일·체크리스트 · 생활/일정 실무 구조화'
+      desc: '실행 가능성 검토 · 단계별 할 일·체크리스트 · 생활/일정 실무 구조화',
+      request: '실행 가능성 검토 · 단계별 할 일·체크리스트 · 생활/일정 실무 구조로 정리해 주세요.'
+    },
+    {
+      id: 'dots', key: 'dots', emoji: '🟣', name: '닷츠', role: '브랜드·스토리·요약 매니저', shortRole: '브랜드·스토리·요약',
+      tab: 'dots', mode: 'dots_only',
+      desc: '핵심 요약 · 브랜드 톤·스토리텔링 · 자료 구조화',
+      request: '핵심 요약 · 브랜드 톤·스토리텔링 · 자료 구조화 관점에서 정리해 주세요.'
     }
   ];
-  var AGENT_TABS = ['keyring', 'vooy'];
+  var AGENT_TABS = ['keyring', 'vooy', 'dots'];
   var CONTINUE_EXTRA_TURNS = 4;
   var MIN_PARTICIPANTS = 2;
   var TODO_DONE_PREFIX = 'todo.d.';
   var TODO_ITEM_PREFIX = 'todo.i.';
-  var TARGETS = ['pickle', 'muse', 'chatgpt', 'gemini'];
+  // 1팀 참여 멤버 — 1팀 자문은 제미나이 전담(ChatGPT는 2팀 고문으로 이동)
+  var TARGETS = ['pickle', 'muse', 'gemini'];
   var DEFAULT_PARTICIPANTS = ['muse', 'pickle'];
   var PARTICIPANTS = [
     { id: 'muse', label: '메타 뮤즈', emoji: '🎨', role: '기획·방향', capability: null },
     { id: 'pickle', label: '피클', emoji: '🧩', role: '실행 가능성', capability: null },
-    { id: 'chatgpt', label: 'ChatGPT', emoji: '🤖', role: '논리·구조·대안', capability: 'chatgpt' },
-    { id: 'gemini', label: '제미나이', emoji: '✨', role: '자료·사실·다각도', capability: 'gemini' }
+    { id: 'gemini', label: '제미나이', emoji: '✨', role: '자료·사실·다각도 · 1팀 자문', capability: 'gemini' }
   ];
 
   var storage = {
@@ -97,6 +109,7 @@
     team2LastSync: null,
     team2Busy: false,
     handoffBusy: false,
+    advisorBusy: {},
     handoffModal: { payload: null, label: '' },
     statusLive: null,
     statusLiveError: null,
@@ -134,6 +147,7 @@
   function sourceInfo(source) {
     if (source === 'keyring') return { key: 'keyring', emoji: '🔑', name: '키링', label: '키링' };
     if (source === 'vooy') return { key: 'vooy', emoji: '🌊', name: '브이', label: '브이' };
+    if (source === 'dots') return { key: 'dots', emoji: '🟣', name: '닷츠', label: '닷츠' };
     if (source === 'pickle') return { key: 'pickle', emoji: '🧩', name: '피클', label: '피클AI' };
     if (source === 'chatgpt') return { key: 'chatgpt', emoji: '🤖', name: 'ChatGPT', label: 'ChatGPT' };
     if (source === 'gemini') return { key: 'gemini', emoji: '✨', name: '제미나이', label: '제미나이' };
@@ -164,7 +178,6 @@
 
   function targetEnabled(target) {
     if (target === 'pickle' || target === 'muse') return true;
-    if (target === 'chatgpt') return Boolean(state.capabilities.chatgpt);
     if (target === 'gemini') return Boolean(state.capabilities.gemini);
     return false;
   }
@@ -188,7 +201,7 @@
       if (chosen.indexOf(DEFAULT_PARTICIPANTS[i]) < 0) chosen.push(DEFAULT_PARTICIPANTS[i]);
     }
     if (chosen.length < MIN_PARTICIPANTS) chosen = DEFAULT_PARTICIPANTS.slice();
-    // 말풍선·알약과 같은 순서(뮤즈 → 피클 → ChatGPT → 제미나이)로 보관합니다.
+    // 말풍선·알약과 같은 순서(뮤즈 → 피클 → 제미나이)로 보관합니다.
     state.participants = PARTICIPANTS.map(function (meta) { return meta.id; }).filter(function (id) {
       return chosen.indexOf(id) >= 0;
     });
@@ -415,7 +428,7 @@
     renderTarget();
     renderComposer();
     switchTab(state.tab);
-    // 어느 탭에 있든 feed 를 한 번 불러 capabilities(ChatGPT·제미나이 활성 여부)를 받아 옵니다.
+    // 어느 탭에 있든 feed 를 한 번 불러 capabilities(제미나이 1팀 자문·ChatGPT 2팀 고문 사용 가능 여부)를 받아 옵니다.
     if (state.tab !== 'room') loadFeed();
     startPolling();
     if (!RELAY_BASE) toast('config.js 의 RELAY_BASE_URL 을 넣어 주세요.');
@@ -478,6 +491,7 @@
     $('tab-status').classList.toggle('hidden', tab !== 'status');
     $('tab-keyring').classList.toggle('hidden', tab !== 'keyring');
     $('tab-vooy').classList.toggle('hidden', tab !== 'vooy');
+    $('tab-dots').classList.toggle('hidden', tab !== 'dots');
     if (tab === 'office') loadReplies();
     else if (tab === 'room') { renderFeed(); loadFeed(); }
     else if (tab === 'status') {
@@ -501,14 +515,13 @@
       buttons[i].classList.toggle('active', active);
       buttons[i].setAttribute('aria-pressed', active ? 'true' : 'false');
       if (!enabled) {
-        buttons[i].title = (target === 'chatgpt' ? 'ChatGPT' : '제미나이') + '는 서버에 API 키를 설정하면 활성화돼요';
+        buttons[i].title = '제미나이는 서버에 API 키를 설정하면 활성화돼요';
       } else {
         buttons[i].removeAttribute('title');
       }
     }
 
     var missing = [];
-    if (!state.capabilities.chatgpt) missing.push('ChatGPT');
     if (!state.capabilities.gemini) missing.push('제미나이');
     var capNote = $('office-capability-note');
     if (capNote) {
@@ -519,13 +532,11 @@
     var hints = {
       pickle: '1회 질문 · 답장은 25초마다 확인해요',
       muse: '메타 뮤즈는 60초마다 확인해요 · 답장은 25초마다 화면에 떠요',
-      chatgpt: 'ChatGPT가 바로 답해요 · 답장은 25초마다 확인해요',
-      gemini: '제미나이가 바로 답해요 · 답장은 25초마다 확인해요'
+      gemini: '제미나이(1팀 자문)가 바로 답해요 · 답장은 25초마다 확인해요'
     };
     var placeholders = {
       pickle: '피클에게 한 번만 물어볼 내용을 적어 주세요.',
       muse: '메타 뮤즈에게 기획·카피를 한 번만 부탁해 보세요.',
-      chatgpt: 'ChatGPT에게 논리·구조·대안을 한 번만 물어보세요.',
       gemini: '제미나이에게 자료·사실·다각도를 한 번만 물어보세요.'
     };
     $('office-hint').textContent = hints[state.target] || hints.pickle;
@@ -614,11 +625,10 @@
       var notices = {
         pickle: '피클에게 보냈어요 · 25초 안에 답장을 확인해요',
         muse: '메타 뮤즈에게 보냈어요 · 60초마다 확인해요',
-        chatgpt: 'ChatGPT에게 보냈어요 · 잠시 뒤 답장이 올 거예요',
         gemini: '제미나이에게 보냈어요 · 잠시 뒤 답장이 올 거예요'
       };
       toast(notices[state.target] || notices.pickle);
-      if (state.target === 'chatgpt' || state.target === 'gemini') {
+      if (state.target === 'gemini') {
         // 서버 LLM 은 보통 수초 안에 답하므로 한 번 더 빨리 확인합니다.
         window.setTimeout(function () {
           if (state.session && state.tab === 'office') loadReplies();
@@ -718,10 +728,11 @@
     var row = el('div', 'handoff-row');
     if (record) {
       var mode = record.mode || 'keyring_vooy';
-      var targetId = mode === 'vooy_only' ? 'vooy' : 'keyring';
+      var singleTarget = team2TargetIdForMode(mode);
+      var targetId = singleTarget || 'keyring';
       var info = team2TargetMeta(targetId);
-      var label = mode === 'keyring_vooy' ? '🔄 키링↔브이 회의' : (info.emoji + ' ' + info.name + ' 전용');
-      var particle = mode === 'keyring_vooy' ? '로' : '으로';
+      var label = singleTarget ? (info.emoji + ' ' + info.name + ' 전용') : '🔄 키링↔브이 회의';
+      var particle = singleTarget ? '으로' : '로';
       row.appendChild(el(
         'span',
         'handoff-done',
@@ -918,6 +929,7 @@
       return chosen.label + '(' + chosen.role + ')';
     });
     var parts = ['발언 순서: ' + order.join(' → ')];
+    parts.push('🎓 ChatGPT는 2팀 고문으로 이동');
     if (missing.length) parts.push(missing.join('·') + '는 서버 API 키 설정 시 활성화돼요');
     note.textContent = parts.join(' · ');
   }
@@ -1579,14 +1591,17 @@
   }
 
   function statusTeamBox(kind, summary) {
-    var jumpTab = kind === 'team1' ? 'room' : (kind === 'keyring' ? 'keyring' : 'vooy');
-    var names = { team1: '🧩 1팀 실행', keyring: '🔑 키링 전용', vooy: '🌊 브이 전용' };
-    var roles = { team1: '피클·뮤즈·ChatGPT·제미나이', keyring: '기획·리서치', vooy: '일정·체크리스트' };
-    var goText = {
-      team1: '💬 에이전트 채팅방으로 이동 →',
-      keyring: '🔑 키링 탭으로 이동 →',
-      vooy: '🌊 브이 탭으로 이동 →'
-    };
+    var isTeam1 = kind === 'team1';
+    var meta = isTeam1 ? null : team2TargetMeta(kind);
+    var jumpTab = isTeam1 ? 'room' : meta.tab;
+    var names = { team1: '🧩 1팀 실행' };
+    var roles = { team1: '피클·뮤즈·제미나이' };
+    var goText = { team1: '💬 에이전트 채팅방으로 이동 →' };
+    if (meta) {
+      names[kind] = meta.emoji + ' ' + meta.name + ' 전용';
+      roles[kind] = meta.shortRole || meta.role;
+      goText[kind] = meta.emoji + ' ' + meta.name + ' 탭으로 이동 →';
+    }
     var box = el('button', 'st-team-box ' + kind);
     box.type = 'button';
     box.setAttribute('data-jump-tab', jumpTab);
@@ -1615,9 +1630,9 @@
 
     var card = el('section', 'card st-teams-card');
     card.id = 'status-teams-card';
-    card.setAttribute('aria-label', '1팀 · 키링 · 브이 실시간 현황');
+    card.setAttribute('aria-label', '1팀 · 키링 · 브이 · 닷츠 실시간 현황');
     var head = el('div', 'st-teams-head');
-    head.appendChild(el('h2', 'st-teams-title', '🔄 1팀 · 🔑 키링 · 🌊 브이 실시간 현황'));
+    head.appendChild(el('h2', 'st-teams-title', '🔄 1팀 · 🔑 키링 · 🌊 브이 · 🟣 닷츠 실시간 현황'));
     var syncText = state.statusLive && state.statusLive.at
       ? '동기화 ' + formatTime(state.statusLive.at.toISOString())
       : (state.statusLiveLoading ? '불러오는 중…' : '대기');
@@ -1632,16 +1647,17 @@
     card.appendChild(head);
 
     if (!state.session) {
-      card.appendChild(el('p', 'empty st-teams-empty', '로그인하면 1팀 · 키링 · 브이의 실시간 대기·회의 현황이 표시돼요.'));
+      card.appendChild(el('p', 'empty st-teams-empty', '로그인하면 1팀 · 키링 · 브이 · 닷츠의 실시간 대기·회의 현황이 표시돼요.'));
     } else if (!state.statusLive) {
       card.appendChild(el('p', 'empty st-teams-empty', state.statusLiveError
         ? '실시간 현황을 불러오지 못했어요. 새로고침을 눌러 다시 시도해 주세요.'
-        : '1팀 · 키링 · 브이 실시간 현황을 불러오는 중…'));
+        : '1팀 · 키링 · 브이 · 닷츠 실시간 현황을 불러오는 중…'));
     } else {
       var grid = el('div', 'st-teams-grid');
       grid.appendChild(statusTeamBox('team1', summarizeTeam1Live(state.statusLive.one)));
-      grid.appendChild(statusTeamBox('keyring', summarizeTeam2AgentLive(state.statusLive.two, 'keyring')));
-      grid.appendChild(statusTeamBox('vooy', summarizeTeam2AgentLive(state.statusLive.two, 'vooy')));
+      TEAM2_TARGETS.forEach(function (meta) {
+        grid.appendChild(statusTeamBox(meta.id, summarizeTeam2AgentLive(state.statusLive.two, meta.id)));
+      });
       card.appendChild(grid);
     }
     header.parentNode.insertBefore(card, header.nextSibling);
@@ -1698,7 +1714,7 @@
     toast('비서실 지시 탭에 요청을 채웠어요 · 보내기를 누르면 피클에게 전송돼요');
   }
 
-  // ───────────────────────────────────────────── 탭 4: 2팀(키링·브이)
+  // ───────────────────────────────────────────── 탭 4~6: 2팀(키링·브이·닷츠)
 
   function formatDateTime(iso) {
     if (!iso) return '';
@@ -1710,7 +1726,15 @@
   function team2ModeLabel(mode) {
     if (mode === 'keyring_only') return '키링 전용';
     if (mode === 'vooy_only') return '브이 전용';
+    if (mode === 'dots_only') return '닷츠 전용';
     return '키링↔브이 회의';
+  }
+
+  function team2TargetIdForMode(mode) {
+    if (mode === 'keyring_only') return 'keyring';
+    if (mode === 'vooy_only') return 'vooy';
+    if (mode === 'dots_only') return 'dots';
+    return null;
   }
 
   function team2TargetMeta(target) {
@@ -1720,8 +1744,12 @@
     return { id: target || 'unknown', key: 'unknown', emoji: '👤', name: String(target || '알 수 없음'), role: '', tab: 'keyring', mode: 'keyring_only' };
   }
 
+  function team2Peers(target) {
+    return TEAM2_TARGETS.filter(function (meta) { return meta.id !== target; });
+  }
+
   function team2PeerMeta(target) {
-    return team2TargetMeta(target === 'keyring' ? 'vooy' : 'keyring');
+    return team2Peers(target)[0] || team2TargetMeta(target === 'keyring' ? 'vooy' : 'keyring');
   }
 
   function team2TurnBadge(item) {
@@ -1806,9 +1834,12 @@
         'GET  ' + base + '/api/team2/item?token=<reply_token>',
         'POST ' + base + '/api/team2/reply   {"reply_token":"...","reply":"답장 내용"}',
         '',
-        '[1팀 ↔ 키링·브이 이관]',
+        '[1팀 ↔ 2팀(키링·브이·닷츠) 이관]',
         'POST ' + base + '/api/team2/handoff-to-team1   {"meeting_id":"t2mtg_..."} 또는 {"item_id":"t2_..."}',
-        'POST ' + base + '/api/muse-chat/handoff-to-team2   {"meeting_id":"mtg_...","mode":"keyring_only|vooy_only|keyring_vooy"}',
+        'POST ' + base + '/api/muse-chat/handoff-to-team2   {"meeting_id":"mtg_...","mode":"keyring_only|vooy_only|dots_only|keyring_vooy"}',
+        '',
+        '[' + meta.emoji + ' ' + meta.name + ' 전용 — ChatGPT 2팀 고문 의견]',
+        'POST ' + base + '/api/team2/advisor-comment   {"meeting_id":"t2mtg_..."} 또는 {"item_id":"t2_..."}',
         '',
         '[' + meta.emoji + ' ' + meta.name + ' 직접 HTTP 연동 — X-API-Key 또는 Google 세션]',
         'GET  ' + base + '/api/team2/pending?target=' + meta.id + '   (X-API-Key)',
@@ -1824,6 +1855,7 @@
     options = options || {};
     if (!state.session) return Promise.resolve();
     return api('/api/team2/feed?limit=200').then(function (data) {
+      if (data && data.capabilities) applyCapabilities(data.capabilities);
       state.team2Feed = (data && data.items) || [];
       state.team2LastSync = new Date();
       renderTeam2Pending();
@@ -1919,8 +1951,8 @@
 
   function team2HeadBadge(first) {
     if (Number(first.max_turns) <= 1) {
-      if (first.mode === 'vooy_only' || first.target === 'vooy') return '🌊 브이 전용';
-      return '🔑 키링 전용';
+      var info = team2TargetMeta(first.target);
+      return info.emoji + ' ' + info.name + ' 전용';
     }
     return '🔄 키링↔브이 회의 · ' + first.max_turns + '턴';
   }
@@ -2023,13 +2055,14 @@
     appendTeam2HandoffRow(list, group, turns, meta);
   }
 
-  // 피드 카드 끝에 「📤 1팀으로 넘기기」와 「➡️ 상대에게 넘기기」 버튼(또는 이관 완료 안내)을 붙입니다.
+  // 카드 끝에 🎓 ChatGPT 고문 의견 + 「📤 1팀으로 넘기기」 + 「➡️ 다른 2팀 멤버에게 넘기기」 버튼(또는 이관 완료 안내)을 붙입니다.
   function appendTeam2HandoffRow(list, group, turns, meta) {
+    appendTeam2AdvisorBlock(list, group, turns, meta);
+
     var record = null;
     for (var i = turns.length - 1; i >= 0; i -= 1) {
       if (turns[i].handed_off_to_team1) { record = turns[i].handed_off_to_team1; break; }
     }
-    var other = team2PeerMeta(meta.id);
     var row = el('div', 'handoff-row');
     if (record) {
       row.appendChild(el(
@@ -2045,23 +2078,91 @@
       var btn = el('button', 'handoff-btn to-team1', '📤 1팀으로 넘기기');
       btn.type = 'button';
       btn.setAttribute('data-handoff-to-team1', group.meetingId);
-      btn.title = '이 ' + meta.name + ' 회의를 1팀(피클·뮤즈·ChatGPT·제미나이) 실행 회의로 넘깁니다';
+      btn.title = '이 ' + meta.name + ' 회의를 1팀(피클·뮤즈·제미나이) 실행 회의로 넘깁니다';
       row.appendChild(btn);
     }
-    var peerBtn = el('button', 'handoff-btn to-peer', '➡️ ' + other.emoji + ' ' + other.name + '에게 넘기기');
-    peerBtn.type = 'button';
-    peerBtn.setAttribute('data-forward-team2-meeting', group.meetingId);
-    peerBtn.setAttribute('data-forward-from', meta.id);
-    peerBtn.title = meta.name + ' 안건·답변을 ' + other.name + '(' + other.role + ')에게 따로 넘깁니다';
-    row.appendChild(peerBtn);
+    team2Peers(meta.id).forEach(function (peer) {
+      var peerBtn = el('button', 'handoff-btn to-peer', '➡️ ' + peer.emoji + ' ' + peer.name + '에게 넘기기');
+      peerBtn.type = 'button';
+      peerBtn.setAttribute('data-forward-team2-meeting', group.meetingId);
+      peerBtn.setAttribute('data-forward-from', meta.id);
+      peerBtn.setAttribute('data-forward-to', peer.id);
+      peerBtn.title = meta.name + ' 안건·답변을 ' + peer.name + '(' + peer.role + ')에게 따로 넘깁니다';
+      row.appendChild(peerBtn);
+    });
     list.appendChild(row);
+  }
+
+  // 🎓 ChatGPT 2팀 고문 코멘트 블록 (advisor_comment 가 있으면 카드로, 항상 버튼으로 다시 받기 가능)
+  function advisorCommentOf(turns) {
+    var record = null;
+    for (var i = turns.length - 1; i >= 0; i -= 1) {
+      if (turns[i].advisor_comment && turns[i].advisor_comment.text) {
+        record = turns[i].advisor_comment;
+        break;
+      }
+    }
+    return record;
+  }
+
+  function appendTeam2AdvisorBlock(list, group, turns, meta) {
+    var record = advisorCommentOf(turns);
+    if (record) {
+      var card = el('div', 't2-advisor-card');
+      var head = el('div', 't2-advisor-head');
+      head.appendChild(el('span', 't2-advisor-badge', '🎓 ChatGPT 고문'));
+      if (record.at) head.appendChild(el('span', 't2-advisor-time', formatDateTime(record.at) + ' 의견'));
+      card.appendChild(head);
+      card.appendChild(el('p', 't2-advisor-text', record.text));
+      if (record.focus) card.appendChild(el('p', 't2-advisor-focus', '요청: ' + record.focus));
+      list.appendChild(card);
+    }
+    var busy = Boolean(state.advisorBusy[group.meetingId]);
+    var btn = el(
+      'button',
+      't2-advisor-btn' + (busy ? ' busy' : ''),
+      busy ? '🎓 ChatGPT 고문 의견 작성 중…' : (record ? '🎓 ChatGPT 고문 의견 다시 받기' : '🎓 ChatGPT 고문 의견 받기')
+    );
+    btn.type = 'button';
+    btn.setAttribute('data-advisor-comment', group.meetingId);
+    btn.title = 'ChatGPT 2팀 고문에게 ' + meta.name + ' 안건·답변의 아이디어 확장·카피·리스크 보완 의견을 받습니다';
+    if (busy) btn.disabled = true;
+    list.appendChild(btn);
+  }
+
+  function requestAdvisorComment(meetingId, button) {
+    if (!meetingId || state.advisorBusy[meetingId] || !state.session) return;
+    state.advisorBusy[meetingId] = true;
+    if (button) {
+      button.disabled = true;
+      button.classList.add('busy');
+      button.textContent = '🎓 ChatGPT 고문 의견 작성 중…';
+    }
+    api('/api/team2/advisor-comment', { method: 'POST', body: { meeting_id: meetingId } }).then(function (data) {
+      markOnline();
+      var text = data && data.advisor_comment && data.advisor_comment.text;
+      toast(text ? '🎓 ChatGPT 고문 의견을 받았어요' : '🎓 ChatGPT 고문 의견이 저장됐어요');
+      return loadTeam2Feed();
+    }).catch(function (error) {
+      var message = error && error.message;
+      if (message === 'chatgpt_advisor_unavailable') {
+        toast('ChatGPT 고문은 서버에 OPENAI_API_KEY 를 설정하면 사용할 수 있어요');
+      } else if (message === 'chatgpt_advisor_failed') {
+        toast('ChatGPT 고문 의견을 받지 못했어요 · 잠시 뒤 다시 시도해 주세요');
+      } else {
+        handleError(error, true);
+      }
+    }).then(function () {
+      state.advisorBusy[meetingId] = false;
+      renderTeam2Feed();
+    });
   }
 
   function handoffTeam2ToTeam1(meetingId, button) {
     if (!meetingId || state.handoffBusy || !state.session) return;
     var ok = window.confirm(
-      '이 키링·브이 회의를 1팀(피클·뮤즈·ChatGPT·제미나이) 실행 회의로 넘길까요?\n\n' +
-      '1팀 대기열에 새 회의(기본 4턴)가 만들어지고, 키링·브이 기록에는 이관 기록이 남습니다.\n' +
+      '이 2팀 회의를 1팀(피클·뮤즈·제미나이) 실행 회의로 넘길까요?\n\n' +
+      '1팀 대기열에 새 회의(기본 4턴)가 만들어지고, 2팀 기록에는 이관 기록이 남습니다.\n' +
       '※ 이관 후에도 대표님 승인 전 대외 실행 금지 원칙은 그대로 유지됩니다.'
     );
     if (!ok) return;
@@ -2084,7 +2185,7 @@
     });
   }
 
-  // 1팀 → 키링·브이 이관: 대상 선택 모달(키링 / 브이 / 키링↔브이 4턴)
+  // 1팀 → 2팀 이관: 대상 선택 모달(키링 / 브이 / 닷츠 / 키링↔브이 4턴)
   function openHandoffModal(payload) {
     if (!payload || state.handoffBusy || !state.session) return;
     state.handoffModal = { payload: payload };
@@ -2110,7 +2211,10 @@
   function chooseHandoff(choice) {
     var payload = state.handoffModal && state.handoffModal.payload;
     if (!payload || state.handoffBusy) return;
-    var mode = choice === 'keyring' ? 'keyring_only' : (choice === 'vooy' ? 'vooy_only' : 'keyring_vooy');
+    var mode = 'keyring_vooy';
+    if (choice === 'keyring') mode = 'keyring_only';
+    else if (choice === 'vooy') mode = 'vooy_only';
+    else if (choice === 'dots') mode = 'dots_only';
     var body = {
       mode: mode,
       max_turns: mode === 'keyring_vooy' ? 4 : 1
@@ -2146,7 +2250,7 @@
       });
     }).catch(function (error) {
       if (error && error.message === 'already_handed_off_to_team2') {
-        toast('이미 키링·브이에게 이관된 항목이에요');
+        toast('이미 2팀에게 이관된 항목이에요');
         closeHandoffModal();
         return loadFeed();
       }
@@ -2158,7 +2262,7 @@
     });
   }
 
-  // 같은 키링·브이 큐 안에서 상대에게 따로 넘기기(새 단독 1턴 생성)
+  // 같은 2팀 큐 안에서 다른 멤버에게 따로 넘기기(새 단독 1턴 생성)
   function buildPeerForwardPayload(meetingId, fromTarget, toTarget) {
     var items = (state.team2Feed || []).filter(function (i) { return (i.meeting_id || i.id) === meetingId; });
     if (!items.length) return null;
@@ -2190,9 +2294,7 @@
       lines.push('(아직 ' + from.name + ' 답변은 없어요. 원 안건을 바탕으로 진행해 주세요.)');
     }
     lines.push('');
-    lines.push('■ 요청: ' + (toTarget === 'vooy'
-      ? '실행 가능성 검토 · 단계별 할 일·체크리스트 · 생활/일정 실무 구조로 정리해 주세요.'
-      : '신규 아이디어 발굴 · 트렌드·경쟁사 리서치 · 소비자 눈높이 초안·카피 관점에서 제안해 주세요.'));
+    lines.push('■ 요청: ' + (to.request || to.desc || '맡은 역할 관점에서 정리해 주세요.'));
     return { topic: topic, message: lines.join('\n'), mode: to.mode, max_turns: 1 };
   }
 
@@ -2623,7 +2725,7 @@
     $('room-clear').addEventListener('click', clearChat);
     $('room-undo-btn').addEventListener('click', undoClear);
 
-    // 2팀(키링·브이) 분리 탭 — 각 탭 호출 폼·새로고침·패널 위임 클릭
+    // 2팀(키링·브이·닷츠) 분리 탭 — 각 탭 호출 폼·새로고침·패널 위임 클릭
     TEAM2_TARGETS.forEach(function (meta) {
       var sendBtn = $(meta.id + '-send');
       if (sendBtn) sendBtn.addEventListener('click', function () { sendTeam2Agent(meta.id); });
@@ -2667,13 +2769,14 @@
                 handoffTeam2ToTeam1(node.getAttribute('data-handoff-to-team1'), node);
                 return;
               }
+              if (node.getAttribute('data-advisor-comment')) {
+                requestAdvisorComment(node.getAttribute('data-advisor-comment'), node);
+                return;
+              }
               if (node.getAttribute('data-forward-team2-meeting')) {
-                forwardTeam2ToPeer(
-                  node.getAttribute('data-forward-team2-meeting'),
-                  node.getAttribute('data-forward-from') || meta.id,
-                  team2PeerMeta(node.getAttribute('data-forward-from') || meta.id).id,
-                  node
-                );
+                var forwardFrom = node.getAttribute('data-forward-from') || meta.id;
+                var forwardTo = node.getAttribute('data-forward-to') || team2PeerMeta(forwardFrom).id;
+                forwardTeam2ToPeer(node.getAttribute('data-forward-team2-meeting'), forwardFrom, forwardTo, node);
                 return;
               }
               var jump = node.getAttribute('data-jump-tab');
@@ -2685,7 +2788,7 @@
       }
     });
 
-    // 1팀 → 키링·브이 이관 대상 선택 모달
+    // 1팀 → 키링·브이·닷츠 이관 대상 선택 모달
     $('handoff-modal-close').addEventListener('click', closeHandoffModal);
     $('handoff-modal').addEventListener('click', function (event) {
       if (event.target === this) closeHandoffModal();

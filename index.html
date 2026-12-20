@@ -28,7 +28,7 @@
       <ul class="login-facts">
         <li><b>세션</b> 24시간 · 브라우저를 닫으면 다시 로그인</li>
         <li><b>비밀값</b> 이 화면에는 공개값만 들어 있어요</li>
-        <li><b>대상</b> 피클(실행) · 메타 뮤즈(기획)</li>
+        <li><b>대상</b> 피클(실행) · 메타 뮤즈(기획) · 제미나이(1팀 자문)</li>
       </ul>
     </div>
     <p class="login-foot">서버 비용 0원 · Render Free + GitHub Pages</p>
@@ -63,6 +63,9 @@
       <button id="tab-btn-vooy" class="tab" role="tab" aria-selected="false" data-tab="vooy">
         🌊 브이
       </button>
+      <button id="tab-btn-dots" class="tab" role="tab" aria-selected="false" data-tab="dots">
+        🟣 닷츠
+      </button>
     </nav>
 
     <main class="main">
@@ -74,9 +77,9 @@
             <div class="pill-row" id="target-picker" role="group" aria-label="대상 선택">
               <button type="button" class="pill active" data-target="pickle">🧩 피클</button>
               <button type="button" class="pill" data-target="muse">🎨 메타 뮤즈</button>
-              <button type="button" class="pill" data-target="chatgpt" disabled>🤖 ChatGPT</button>
               <button type="button" class="pill" data-target="gemini" disabled>✨ 제미나이</button>
             </div>
+            <p class="hint team1-advisor-note" id="team1-advisor-note">✨ 1팀 자문은 제미나이 전담 · 🎓 ChatGPT는 2팀 고문으로 이동했어요</p>
             <p class="hint capability-note hidden" id="office-capability-note"></p>
 
             <label class="field-label" for="office-input">지시 내용</label>
@@ -131,7 +134,6 @@
             <div class="pill-row" id="participants-picker" role="group" aria-label="자동 회의 참여 멤버">
               <button type="button" class="pill mini chip chip-muse active" data-participant="muse" aria-pressed="true">🎨 메타 뮤즈</button>
               <button type="button" class="pill mini chip chip-pickle active" data-participant="pickle" aria-pressed="true">🧩 피클</button>
-              <button type="button" class="pill mini chip chip-chatgpt" data-participant="chatgpt" aria-pressed="false" disabled>🤖 ChatGPT</button>
               <button type="button" class="pill mini chip chip-gemini" data-participant="gemini" aria-pressed="false" disabled>✨ 제미나이</button>
             </div>
             <p class="hint participants-note" id="participants-note"></p>
@@ -268,15 +270,75 @@
           <div id="vooy-feed" class="t2-feed" aria-live="polite"></div>
         </div>
       </section>
+
+      <!-- 탭 6: 🟣 닷츠 전용 — 닷츠에게만 호출·대기 링크·피드 (/api/team2/*, target=dots) -->
+      <section id="tab-dots" class="tab-panel hidden" role="tabpanel" aria-labelledby="tab-btn-dots">
+        <div class="pad t2-wrap agent-tab" data-agent="dots">
+          <!-- 닷츠 전용 역할 안내 카드 -->
+          <section class="card t2-roles t2-roles-single dots" id="dots-roles-card" aria-label="닷츠 전용 역할 안내">
+            <div class="t2-roles-head">
+              <span class="t2-roles-title">🟣 닷츠 전용</span>
+              <span class="t2-roles-chip dots">닷츠에게만 호출</span>
+            </div>
+            <div class="t2-role t2-role-dots">
+              <div class="t2-role-top">
+                <span class="t2-role-emoji">🟣</span>
+                <b>닷츠 (Dots)</b>
+                <span class="t2-role-tag">브랜드·스토리·요약 매니저</span>
+              </div>
+              <p>핵심 요약 · 브랜드 톤·스토리텔링 · 자료 구조화</p>
+            </div>
+            <p class="hint t2-roles-note">💡 이 탭에서 보낸 지시는 <b>닷츠에게만</b> 전달돼요. 키링은 <button type="button" class="t2-inline-link" data-jump-tab="keyring">🔑 키링 탭</button>, 브이는 <button type="button" class="t2-inline-link" data-jump-tab="vooy">🌊 브이 탭</button>에서 따로 호출하세요. 대표님 승인 시 1팀 실행으로 넘깁니다.</p>
+          </section>
+
+          <!-- 🟣 닷츠 호출 (mode: dots_only) -->
+          <section class="card t2-form-card" id="dots-form-card">
+            <div class="section-head t2-head"><h2>🟣 닷츠 호출</h2></div>
+            <label class="field-label" for="dots-topic">주제</label>
+            <input id="dots-topic" class="t2-input" type="text" maxlength="100" placeholder="예: 매장 브랜드 스토리·요약 정리" />
+            <label class="field-label" for="dots-message">내용 (안건)</label>
+            <textarea id="dots-message" class="t2-input" rows="3" placeholder="닷츠에게만 맡길 안건을 적어 주세요. (핵심 요약·브랜드 톤·스토리텔링 관점)"></textarea>
+            <div class="row-between">
+              <span class="hint" id="dots-form-hint">닷츠 단독 1턴 · 브랜드·스토리·요약 관점 답장 링크가 발급돼요</span>
+              <button id="dots-send" type="button" class="primary-btn dots">🟣 닷츠에게 보내기</button>
+            </div>
+          </section>
+
+          <!-- 🟣 닷츠 연결 가이드 & 원클릭 복사 -->
+          <section class="card t2-guide-card" id="dots-guide-card">
+            <div class="section-head t2-head">
+              <h2>🟣 닷츠 연결 가이드</h2>
+              <button id="dots-refresh" type="button" class="ghost-btn tiny">새로고침</button>
+            </div>
+            <p class="hint t2-guide-lead">대기 중인 닷츠 차례마다 전용 답장 링크가 있어요. 링크를 닷츠 앱에 붙여넣거나, 대표님이 링크를 열어 답장을 대신 붙여넣어도 바로 릴레이돼요.</p>
+            <p id="dots-pending-empty" class="empty">지금 대기 중인 닷츠 항목이 없어요.<br />위에서 닷츠에게 보내면 전용 답장 링크가 여기에 나타나요.</p>
+            <div id="dots-pending-list" class="t2-pending-list"></div>
+            <details class="t2-api-details" id="dots-api-details">
+              <summary>🔌 닷츠 직접 HTTP 연동용 엔드포인트 안내</summary>
+              <div class="t2-api-body">
+                <p class="hint">닷츠 쪽에서 아래 주소로 직접 조회/답장할 수 있어요(로그인 없이 유효한 <code>reply_token</code> 또는 <code>X-API-Key</code> 사용).</p>
+                <pre id="dots-api-endpoints" class="t2-code"></pre>
+              </div>
+            </details>
+          </section>
+
+          <!-- 🟣 닷츠 전용 피드 / 회의록 -->
+          <div class="section-head t2-head">
+            <h2>🟣 닷츠 회의록 · 피드 <span id="dots-count" class="count-chip hidden">0</span></h2>
+            <span class="hint" id="dots-status" aria-live="polite">연결 확인 중…</span>
+          </div>
+          <div id="dots-feed" class="t2-feed" aria-live="polite"></div>
+        </div>
+      </section>
     </main>
   </div>
 
-  <!-- ────────────────────── 키링·브이 전용 답장 미니뷰 (?team2_token=...) ────────────────────── -->
+  <!-- ────────────────────── 키링·브이·닷츠 전용 답장 미니뷰 (?team2_token=...) ────────────────────── -->
   <div id="reply-screen" class="screen reply-screen hidden">
     <header class="topbar reply-topbar">
       <div class="topbar-left">
         <span class="brand-dot"></span>
-        <span class="app-name">AI 비서실 · 키링·브이 전용 답장</span>
+        <span class="app-name">AI 비서실 · 키링·브이·닷츠 전용 답장</span>
       </div>
       <div class="topbar-right">
         <span id="reply-badge" class="t2-badge"></span>
@@ -332,7 +394,7 @@
     </main>
   </div>
 
-  <!-- ───────────── 1팀 → 키링·브이 이관 대상 선택 모달 ───────────── -->
+  <!-- ───────────── 1팀 → 키링·브이·닷츠 이관 대상 선택 모달 ───────────── -->
   <div id="handoff-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="handoff-modal-title">
     <div class="modal-card">
       <div class="modal-head">
@@ -348,6 +410,10 @@
         <button id="handoff-to-vooy" type="button" class="handoff-choice vooy" data-handoff-choice="vooy">
           <b>🌊 브이에게 보내기</b>
           <span>일정·체크리스트 단독 1턴 · 🌊 브이 탭으로 바로 이동</span>
+        </button>
+        <button id="handoff-to-dots" type="button" class="handoff-choice dots" data-handoff-choice="dots">
+          <b>🟣 닷츠에게 보내기</b>
+          <span>브랜드·스토리·요약 매니저 단독 1턴 · 🟣 닷츠 탭으로 바로 이동</span>
         </button>
         <button id="handoff-to-meeting" type="button" class="handoff-choice meeting" data-handoff-choice="meeting">
           <b>🔄 키링↔브이 회의 (4턴)</b>
