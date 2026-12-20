@@ -78,6 +78,7 @@
               <button type="button" class="pill active" data-target="pickle">🧩 피클</button>
               <button type="button" class="pill" data-target="muse">🎨 메타 뮤즈</button>
               <button type="button" class="pill" data-target="gemini" disabled>✨ 제미나이</button>
+              <button type="button" class="pill" data-target="team2_auto">🔄 2팀 자동회의 (→ 1팀 전달)</button>
             </div>
             <p class="hint team1-advisor-note" id="team1-advisor-note">✨ 1팀 자문은 제미나이 전담 · 🎓 ChatGPT는 2팀 고문으로 이동했어요</p>
             <p class="hint capability-note hidden" id="office-capability-note"></p>
@@ -178,6 +179,10 @@
             <input id="keyring-topic" class="t2-input" type="text" maxlength="100" placeholder="예: 선불폰 쇼츠 유입 아이디어 숙성" />
             <label class="field-label" for="keyring-message">내용 (안건)</label>
             <textarea id="keyring-message" class="t2-input" rows="3" placeholder="키링에게만 맡길 안건을 적어 주세요. (기획·리서치 관점)"></textarea>
+            <label class="t2-auto-toggle" for="keyring-auto">
+              <input id="keyring-auto" class="t2-auto-check" type="checkbox" checked />
+              <span class="t2-auto-text"><b>🔄 2팀 자동회의 후 1팀에 자동 전달</b><small>키링 → 브이 → 닷츠 → 🎓 ChatGPT 고문 → 📤 1팀</small></span>
+            </label>
             <div class="row-between">
               <span class="hint" id="keyring-form-hint">키링 단독 1턴 · 기획·리서치 관점 답장 링크가 발급돼요</span>
               <button id="keyring-send" type="button" class="primary-btn keyring">🔑 키링에게 보내기</button>
@@ -238,6 +243,10 @@
             <input id="vooy-topic" class="t2-input" type="text" maxlength="100" placeholder="예: 이번 주 실행 체크리스트 정리" />
             <label class="field-label" for="vooy-message">내용 (안건)</label>
             <textarea id="vooy-message" class="t2-input" rows="3" placeholder="브이에게만 맡길 안건을 적어 주세요. (일정·체크리스트 관점)"></textarea>
+            <label class="t2-auto-toggle" for="vooy-auto">
+              <input id="vooy-auto" class="t2-auto-check" type="checkbox" checked />
+              <span class="t2-auto-text"><b>🔄 2팀 자동회의 후 1팀에 자동 전달</b><small>키링 → 브이 → 닷츠 → 🎓 ChatGPT 고문 → 📤 1팀</small></span>
+            </label>
             <div class="row-between">
               <span class="hint" id="vooy-form-hint">브이 단독 1턴 · 일정·체크리스트 관점 답장 링크가 발급돼요</span>
               <button id="vooy-send" type="button" class="primary-btn vooy">🌊 브이에게 보내기</button>
@@ -298,6 +307,10 @@
             <input id="dots-topic" class="t2-input" type="text" maxlength="100" placeholder="예: 매장 브랜드 스토리·요약 정리" />
             <label class="field-label" for="dots-message">내용 (안건)</label>
             <textarea id="dots-message" class="t2-input" rows="3" placeholder="닷츠에게만 맡길 안건을 적어 주세요. (핵심 요약·브랜드 톤·스토리텔링 관점)"></textarea>
+            <label class="t2-auto-toggle" for="dots-auto">
+              <input id="dots-auto" class="t2-auto-check" type="checkbox" checked />
+              <span class="t2-auto-text"><b>🔄 2팀 자동회의 후 1팀에 자동 전달</b><small>키링 → 브이 → 닷츠 → 🎓 ChatGPT 고문 → 📤 1팀</small></span>
+            </label>
             <div class="row-between">
               <span class="hint" id="dots-form-hint">닷츠 단독 1턴 · 브랜드·스토리·요약 관점 답장 링크가 발급돼요</span>
               <button id="dots-send" type="button" class="primary-btn dots">🟣 닷츠에게 보내기</button>
@@ -418,6 +431,10 @@
         <button id="handoff-to-meeting" type="button" class="handoff-choice meeting" data-handoff-choice="meeting">
           <b>🔄 키링↔브이 회의 (4턴)</b>
           <span>키링 → 브이 번갈아 4턴 · 🔑 키링 탭에서 시작</span>
+        </button>
+        <button id="handoff-to-auto" type="button" class="handoff-choice auto" data-handoff-choice="auto">
+          <b>🔄 2팀 자동회의 (→ 1팀 자동 전달)</b>
+          <span>키링 → 브이 → 닷츠 → 🎓 ChatGPT 고문 → 📤 1팀 자동 전달 · 🔑 키링 탭에서 시작</span>
         </button>
       </div>
       <p class="hint">※ 이관 후에도 대표님 승인 전 대외 실행 금지 원칙은 그대로 유지됩니다.</p>
