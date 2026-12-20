@@ -249,7 +249,7 @@ window.AI_OFFICE_STATUS = {
             "기존 「노예1호 비서실」 미니앱은 **삭제 완료** (12/19 23:47 · 30일 내 복원 가능)"
           ]
         },
-        { type: "note", text: "12/20 15:12 라이브 /health: version 1.5.0 · capabilities chatgpt true · gemini true · persistence true · warnings 0건. 릴레이 기록 1팀 13건(완료 12 · 대기 1) · 2팀 4건(완료 2 · 키링 차례 2)." },
+        { type: "note", text: "12/20 15:12 라이브 /health: version 1.5.0 · capabilities chatgpt true · gemini true · persistence true · warnings 0건. 릴레이 기록 1팀 13건 · 2팀 4건(키링 차례 2)." },
         {
           type: "prompts",
           items: [
