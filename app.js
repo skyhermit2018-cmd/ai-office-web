@@ -228,12 +228,24 @@
     renderComposer();
   }
 
-  function toast(message) {
+  function toast(message, action) {
     var node = $('toast');
-    node.textContent = message;
+    node.textContent = '';
+    node.appendChild(document.createTextNode(message));
+    if (action && action.label && action.tab) {
+      var btn = el('button', 'toast-action', action.label);
+      btn.type = 'button';
+      btn.setAttribute('data-toast-action', action.tab);
+      btn.addEventListener('click', function () {
+        node.classList.add('hidden');
+        switchTab(action.tab);
+      });
+      node.appendChild(btn);
+    }
+    node.classList.toggle('has-action', Boolean(action && action.label));
     node.classList.remove('hidden');
     if (state.toastTimer) window.clearTimeout(state.toastTimer);
-    state.toastTimer = window.setTimeout(function () { node.classList.add('hidden'); }, 3200);
+    state.toastTimer = window.setTimeout(function () { node.classList.add('hidden'); }, action ? 6500 : 3200);
   }
 
   function note(message, warn) {
@@ -1700,7 +1712,7 @@
     var statusText;
     if (handoffId) {
       if (status === 'completed_advisor_skipped') statusText = '1팀 전달 완료 · 고문 생략';
-      else if (status === 'completed_advisor_failed') statusText = '1팀 전달 완료 · 고문 실패';
+      else if (status === 'completed_advisor_failed' || status === 'handed_off_without_advisor') statusText = '1팀 전달 완료 · 고문 실패 → 자동 전달';
       else statusText = '1팀 전달 완료';
     } else if (status === 'failed') {
       statusText = '1팀 자동 전달 실패';
@@ -2252,11 +2264,13 @@
       }
     }
     var advisor = advisorCommentOf(turns);
+    var advisorError = advisorErrorOf(turns);
     return {
       status: status,
       handoffId: handoffId,
       handoffAt: handoffAt,
-      advisorDone: Boolean(advisor && advisor.text)
+      advisorDone: Boolean(advisor && advisor.text),
+      advisorError: advisorError
     };
   }
 
@@ -2273,7 +2287,7 @@
     if (info.handoffId) {
       statusCls = 'done';
       if (info.status === 'completed_advisor_skipped') statusText = '전달 완료 · 고문 생략';
-      else if (info.status === 'completed_advisor_failed') statusText = '전달 완료 · 고문 실패';
+      else if (info.status === 'completed_advisor_failed' || info.status === 'handed_off_without_advisor') statusText = '전달 완료 · 고문 실패 → 자동 전달';
       else statusText = '전달 완료';
     } else if (info.status === 'failed') {
       statusCls = 'failed';
@@ -2291,9 +2305,10 @@
       var pending = turns.some(function (t) { return t.target === target && t.status === 'pending'; });
       return pending ? 'active' : 'waiting';
     }
+    var advisorFailed = Boolean(info.advisorError) || info.status === 'completed_advisor_failed' || info.status === 'handed_off_without_advisor';
     var advisorState = info.advisorDone
       ? 'done'
-      : (info.status === 'completed_advisor_failed' ? 'failed' : (info.status === 'completed_advisor_skipped' ? 'skipped' : 'waiting'));
+      : (advisorFailed ? 'failed' : (info.status === 'completed_advisor_skipped' ? 'skipped' : 'waiting'));
     var handoffState = info.handoffId ? 'done' : (info.status === 'failed' ? 'failed' : 'waiting');
     var steps = [
       { id: 'keyring', label: '1. 🔑 키링', state: targetState('keyring') },
@@ -2315,6 +2330,9 @@
     var noteText;
     if (info.handoffId) {
       noteText = '📤 1팀 전달: ' + info.handoffId + (info.handoffAt ? ' · ' + formatDateTime(info.handoffAt) : '');
+      if (info.advisorError && !info.advisorDone) {
+        noteText += ' · ⚠️ ChatGPT 고문 호출 실패(' + (info.advisorError.reason || '오류') + ') → 고문 없이 자동 전달';
+      }
     } else if (info.status === 'failed') {
       noteText = '1팀 자동 전달에 실패했어요 · 아래 「📤 1팀으로 넘기기」로 다시 시도하세요';
     } else {
@@ -2351,7 +2369,7 @@
       row.appendChild(el(
         'span',
         'handoff-done',
-        (isAuto ? '📤 1팀으로 자동 이관됨 · ' : '📤 1팀으로 이관됨 · ') + (record.meeting_id || record.item_id || '') + (record.at ? ' · ' + formatDateTime(record.at) : '')
+        (record.fallback ? '📤 고문 실패 → 1팀으로 자동 전달됨 · ' : (isAuto ? '📤 1팀으로 자동 이관됨 · ' : '📤 1팀으로 이관됨 · ')) + (record.meeting_id || record.item_id || '') + (record.at ? ' · ' + formatDateTime(record.at) : '')
       ));
       var go = el('button', 'handoff-go-btn', '💬 에이전트 채팅방(1팀)으로 이동 →');
       go.type = 'button';
@@ -2402,8 +2420,21 @@
     return record;
   }
 
+  // ⚠️ ChatGPT 고문 호출 실패 기록(advisor_error) 조회
+  function advisorErrorOf(turns) {
+    var record = null;
+    for (var i = turns.length - 1; i >= 0; i -= 1) {
+      if (turns[i].advisor_error && turns[i].advisor_error.reason) {
+        record = turns[i].advisor_error;
+        break;
+      }
+    }
+    return record;
+  }
+
   function appendTeam2AdvisorBlock(list, group, turns, meta) {
     var record = advisorCommentOf(turns);
+    var advisorError = advisorErrorOf(turns);
     if (record) {
       var card = el('div', 't2-advisor-card');
       var head = el('div', 't2-advisor-head');
@@ -2413,12 +2444,37 @@
       card.appendChild(el('p', 't2-advisor-text', record.text));
       if (record.focus) card.appendChild(el('p', 't2-advisor-focus', '요청: ' + record.focus));
       list.appendChild(card);
+    } else if (advisorError) {
+      var errCard = el('div', 't2-advisor-card t2-advisor-error');
+      errCard.setAttribute('data-advisor-error', group.meetingId || '');
+      var errHead = el('div', 't2-advisor-head');
+      errHead.appendChild(el('span', 't2-advisor-badge failed', '⚠️ ChatGPT 고문 호출 실패'));
+      if (advisorError.at) errHead.appendChild(el('span', 't2-advisor-time', formatDateTime(advisorError.at) + ' 실패'));
+      errCard.appendChild(errHead);
+      errCard.appendChild(el(
+        'p',
+        't2-advisor-error-text',
+        '사유: ' + (advisorError.reason || '알 수 없는 오류') + (advisorError.hint ? ' · ' + advisorError.hint : '')
+      ));
+      var autoInfo = team2AutoStatusOf(turns);
+      if (autoInfo.handoffId) {
+        errCard.appendChild(el('p', 't2-advisor-error-note', '고문 의견 없이 1팀으로 자동 전달됐어요 (1팀: ' + autoInfo.handoffId + ').'));
+        var goBtn = el('button', 'handoff-go-btn', '💬 1팀 채팅방에서 보기 →');
+        goBtn.type = 'button';
+        goBtn.setAttribute('data-jump-tab', 'room');
+        goBtn.setAttribute('data-advisor-error-go', autoInfo.handoffId);
+        errCard.appendChild(goBtn);
+      } else {
+        errCard.appendChild(el('p', 't2-advisor-error-note', '아직 1팀으로 전달되지 않았어요 · 아래 「🎓 ChatGPT 고문 의견 다시 받기」로 다시 시도하세요.'));
+      }
+      list.appendChild(errCard);
     }
     var busy = Boolean(state.advisorBusy[group.meetingId]);
+    var tried = Boolean(record || advisorError);
     var btn = el(
       'button',
       't2-advisor-btn' + (busy ? ' busy' : ''),
-      busy ? '🎓 ChatGPT 고문 의견 작성 중…' : (record ? '🎓 ChatGPT 고문 의견 다시 받기' : '🎓 ChatGPT 고문 의견 받기')
+      busy ? '🎓 ChatGPT 고문 의견 작성 중…' : (tried ? '🎓 ChatGPT 고문 의견 다시 받기' : '🎓 ChatGPT 고문 의견 받기')
     );
     btn.type = 'button';
     btn.setAttribute('data-advisor-comment', group.meetingId);
@@ -2437,8 +2493,17 @@
     }
     api('/api/team2/advisor-comment', { method: 'POST', body: { meeting_id: meetingId } }).then(function (data) {
       markOnline();
-      var text = data && data.advisor_comment && data.advisor_comment.text;
-      toast(text ? '🎓 ChatGPT 고문 의견을 받았어요' : '🎓 ChatGPT 고문 의견이 저장됐어요');
+      if (data && data.fallback) {
+        var fallbackId = data.handoff_to_team1_id || '';
+        var fallbackReason = data.fallback_reason || (data.advisor_error && data.advisor_error.reason) || '오류';
+        toast(
+          '⚠️ ChatGPT 고문 호출 실패 → 1팀으로 자동 전달됐어요' + (fallbackId ? ' · ' + fallbackId : '') + ' (' + fallbackReason + ')',
+          { label: '1팀 채팅방 보기 →', tab: 'room' }
+        );
+      } else {
+        var text = data && data.advisor_comment && data.advisor_comment.text;
+        toast(text ? '🎓 ChatGPT 고문 의견을 받았어요' : '🎓 ChatGPT 고문 의견이 저장됐어요');
+      }
       return loadTeam2Feed();
     }).catch(function (error) {
       var message = error && error.message;
@@ -2449,6 +2514,7 @@
       } else {
         handleError(error, true);
       }
+      return loadTeam2Feed();
     }).then(function () {
       state.advisorBusy[meetingId] = false;
       renderTeam2Feed();
@@ -2876,9 +2942,13 @@
         var autoDone = item.auto_handoff_status === 'completed'
           || item.auto_handoff_status === 'completed_advisor_skipped'
           || item.auto_handoff_status === 'completed_advisor_failed'
+          || item.auto_handoff_status === 'handed_off_without_advisor'
           || Boolean(item.handoff_to_team1_id);
+        var advisorErrorReason = item.advisor_error && item.advisor_error.reason;
         nextText.textContent = autoDone
-          ? '✅ 2팀 자동회의가 끝났어요. 🎓 ChatGPT 고문 정리와 함께 📤 1팀으로 자동 전달됐어요. (1팀: ' + (item.handoff_to_team1_id || '') + ')'
+          ? (advisorErrorReason
+            ? '✅ 2팀 자동회의가 끝났어요. ⚠️ ChatGPT 고문 호출 실패(사유: ' + advisorErrorReason + ') → 고문 없이 📤 1팀으로 자동 전달됐어요. (1팀: ' + (item.handoff_to_team1_id || '') + ')'
+            : '✅ 2팀 자동회의가 끝났어요. 🎓 ChatGPT 고문 정리와 함께 📤 1팀으로 자동 전달됐어요. (1팀: ' + (item.handoff_to_team1_id || '') + ')')
           : '✅ 2팀 자동회의가 끝났어요. 🎓 ChatGPT 고문 정리 후 📤 1팀으로 자동 전달 중이에요. 1팀 에이전트 채팅방에서 확인하세요.';
       } else {
         nextText.textContent = Number(item.max_turns) <= 1

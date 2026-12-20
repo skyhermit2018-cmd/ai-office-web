@@ -808,6 +808,23 @@ textarea { font: inherit; color: inherit; }
   animation: pop .16s ease-out;
   box-shadow: 0 8px 24px rgba(0, 0, 0, .22);
 }
+.toast.has-action {
+  border-radius: 16px;
+  padding: 10px 13px;
+  line-height: 1.5;
+}
+.toast-action {
+  margin-left: 6px;
+  border: 1px solid rgba(255, 255, 255, .35);
+  background: rgba(255, 255, 255, .16);
+  color: #fff;
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+}
 
 @keyframes pop { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
 @keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
@@ -1501,7 +1518,15 @@ textarea.t2-input { resize: vertical; min-height: 76px; }
   background: var(--bg);
   min-height: 100dvh;
 }
-.reply-topbar { gap: 8px; }
+.reply-topbar { gap: 8px; flex-wrap: wrap; }
+.reply-topbar .topbar-right { min-width: 0; max-width: 100%; }
+.reply-topbar #reply-badge {
+  white-space: normal;
+  text-align: left;
+  overflow-wrap: anywhere;
+  border-radius: 12px;
+  line-height: 1.45;
+}
 .reply-main {
   flex: 1 1 auto;
   display: flex;
@@ -1767,6 +1792,32 @@ textarea.t2-input { resize: vertical; min-height: 76px; }
   color: #0f766e;
   overflow-wrap: anywhere;
 }
+.t2-advisor-card.t2-advisor-error {
+  border-color: #fecaca;
+  border-left-color: #dc2626;
+  background: linear-gradient(135deg, #fff5f5 0%, #fef2f2 100%);
+}
+.t2-advisor-badge.failed {
+  color: #991b1b;
+  background: #fee2e2;
+  border-color: #fca5a5;
+}
+.t2-advisor-error-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: #991b1b;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.t2-advisor-error-note {
+  margin: 5px 0 8px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: #7f1d1d;
+  overflow-wrap: anywhere;
+}
+.t2-advisor-error .handoff-go-btn { margin-top: 2px; }
 .team1-advisor-note { margin: -2px 0 8px; }
 
 .st-teams-card { padding: 13px 13px 12px; min-width: 0; }
