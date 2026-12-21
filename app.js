@@ -451,6 +451,10 @@
     switchTab(state.tab);
     // 어느 탭에 있든 feed 를 한 번 불러 capabilities(제미나이 1팀 자문·ChatGPT 2팀 고문 사용 가능 여부)를 받아 옵니다.
     if (state.tab !== 'room') loadFeed();
+    loadTeam2Feed();
+    renderSkyDate();
+    loadWeather();
+    renderOfficeBoard();
     startPolling();
     if (!RELAY_BASE) toast('config.js 의 RELAY_BASE_URL 을 넣어 주세요.');
   }
@@ -705,6 +709,7 @@
       state.lastSync = new Date();
       renderFeed();
       updateRoomStatus(data && data.signal);
+      renderOfficeBoard();
       markOnline();
     }).catch(function (error) {
       handleError(error, options.manual);
@@ -1821,6 +1826,7 @@
       state.team2LastSync = new Date();
       state.statusLive = { one: one, two: two, at: new Date() };
       renderStatusTeamsCard();
+      renderOfficeBoard();
       if (isAgentTab(state.tab)) {
         renderTeam2Pending();
         renderTeam2Feed();
@@ -2015,6 +2021,7 @@
       renderTeam2Feed();
       updateTeam2Status(data && data.signal);
       renderTeam2ApiInfo();
+      renderOfficeBoard();
       markOnline();
     }).catch(function (error) {
       handleError(error, options.manual);
@@ -3029,6 +3036,947 @@
     });
   }
 
+  // ═════════════════════════════ 2026-12-21 개편 — 밤하늘 헤더 · 고양이 「비서실」 오피스 보드 ═════════════════════════════
+
+  var OFFICE_THEME_KEY = 'ai_office_office_theme';
+  var OFFICE_LOCATION_KEY = 'ai_office_weather_place';
+  var OFFICE_WEATHER_CACHE_KEY = 'ai_office_weather_cache_v1';
+  var OFFICE_GEO_KEY = 'ai_office_weather_geo_v1';
+  var OFFICE_THEME_LABELS = { night: '밤하늘', day: '낮 오피스', dark: '다크 모드' };
+  var BOARD_STATUS = {
+    todo: { label: '할 일', color: '#f2b200' },
+    doing: { label: '진행', color: '#3b74d9' },
+    done: { label: '완료', color: '#22a35a' },
+    worked: { label: '한 일', color: '#8e97a6' },
+    brief: { label: '브리핑', color: '#e5484d' },
+    sched: { label: '일정·뉴스', color: '#8a5cd1' }
+  };
+  var BOARD_STATUS_ORDER = ['todo', 'doing', 'brief', 'done', 'worked', 'sched'];
+  var BOARD_BADGE_ORDER = ['todo', 'doing', 'done', 'brief', 'worked', 'sched'];
+
+  var OFFICE_MEMBERS = [
+    { id: 'pickle', name: '피클', tag: '노예1호', role: '일정·실행·소통', cat: 'black', team: 1, icon: '🧩', tab: 'office', tabLabel: '🗂️ 비서실 지시' },
+    { id: 'muse', name: '뮤즈', tag: '메타 뮤즈', role: '인스타·쓰레드·유튜브', cat: 'cheese', team: 1, icon: '🎨', tab: 'room', tabLabel: '💬 에이전트 채팅방' },
+    { id: 'gemini', name: '제미나이', tag: '1팀 자문', role: '법령·구글·교차검토', cat: 'white', team: 1, icon: '✨', tab: 'office', tabLabel: '🗂️ 비서실 지시' },
+    { id: 'keyring', name: '키링', tag: '2팀 기획', role: '기획·리서치', cat: 'gray', team: 2, icon: '🔑', tab: 'keyring', tabLabel: '🔑 키링' },
+    { id: 'vooy', name: '브이', tag: '2팀 검증', role: '일정·실행 검증', cat: 'brown', team: 2, icon: '🌊', tab: 'vooy', tabLabel: '🌊 브이' },
+    { id: 'dots', name: '닷츠', tag: '2팀 브랜드', role: '브랜드·스토리·요약', cat: 'orange', team: 2, icon: '🟣', tab: 'dots', tabLabel: '🟣 닷츠' }
+  ];
+
+  var CAT_PALETTE = {
+    black: { body: '#2e2f3d', ear: '#f0a8b8', eye: '#ffd166', stripe: '#43455a', muzzle: '#3a3b4c', line: '#1f202b' },
+    cheese: { body: '#f0a63e', ear: '#f7b6c2', eye: '#4a2f18', stripe: '#d98a24', muzzle: '#fff3dd', line: '#8a5a1e' },
+    white: { body: '#f7f1ee', ear: '#f6b8c4', eye: '#5e8be0', stripe: '#e9dfdb', muzzle: '#ffffff', line: '#bfb4ae' },
+    gray: { body: '#a9b5c3', ear: '#f2b3c0', eye: '#2f3b52', stripe: '#7f8ea3', muzzle: '#e8eef5', line: '#66748a' },
+    brown: { body: '#6e4d3c', ear: '#e7a3ad', eye: '#9fe07a', stripe: '#55382a', muzzle: '#d9b9a3', line: '#402b20' },
+    orange: { body: '#e8a578', ear: '#f6b8c4', eye: '#3d2b22', stripe: '#cf8657', muzzle: '#fff0e3', line: '#9a5f38' }
+  };
+
+  var WEATHER_PLACES = {
+    hwaseong: { id: 'hwaseong', label: '화성 석우동', lat: 37.2101, lon: 127.0762 },
+    ulsan: { id: 'ulsan', label: '울산 울주군', lat: 35.5222, lon: 129.2424 },
+    geo: { id: 'geo', label: '내 위치', lat: null, lon: null }
+  };
+
+  var weatherState = { placeId: 'hwaseong', loading: false, data: null, error: null, geoLabel: '' };
+  var weatherSeq = 0;
+  var boardState = { detailMember: null };
+
+  // ── 테마 (밤하늘 / 낮 오피스 / 다크 모드 · localStorage 저장) ──
+
+  function getOfficeTheme() {
+    var saved = localGet(OFFICE_THEME_KEY);
+    return OFFICE_THEME_LABELS[saved] ? saved : 'night';
+  }
+
+  function applyOfficeTheme(theme, options) {
+    options = options || {};
+    var next = OFFICE_THEME_LABELS[theme] ? theme : 'night';
+    var app = $('app-screen');
+    if (app) app.setAttribute('data-office-theme', next);
+    if (document.body) document.body.setAttribute('data-office-theme', next);
+    if (document.documentElement) document.documentElement.setAttribute('data-office-theme', next);
+    localSet(OFFICE_THEME_KEY, next);
+    var opts = document.querySelectorAll('#theme-menu .theme-option');
+    for (var i = 0; i < opts.length; i += 1) {
+      var active = opts[i].getAttribute('data-theme') === next;
+      opts[i].classList.toggle('active', active);
+      opts[i].setAttribute('aria-checked', active ? 'true' : 'false');
+    }
+    if (!options.silent) toast('테마를 ' + OFFICE_THEME_LABELS[next] + '로 바꿨어요');
+  }
+
+  function toggleThemeMenu(force) {
+    var menu = $('theme-menu');
+    var btn = $('theme-btn');
+    if (!menu) return;
+    var next = typeof force === 'boolean' ? force : menu.classList.contains('hidden');
+    menu.classList.toggle('hidden', !next);
+    if (btn) btn.setAttribute('aria-expanded', next ? 'true' : 'false');
+    if (next) toggleLocationMenu(false);
+  }
+
+  function toggleLocationMenu(force) {
+    var menu = $('sky-loc-menu');
+    var btn = $('sky-loc-btn');
+    if (!menu) return;
+    var next = typeof force === 'boolean' ? force : menu.classList.contains('hidden');
+    menu.classList.toggle('hidden', !next);
+    if (btn) btn.setAttribute('aria-expanded', next ? 'true' : 'false');
+    if (next) toggleThemeMenu(false);
+  }
+
+  function closeSkyMenus() {
+    toggleThemeMenu(false);
+    toggleLocationMenu(false);
+  }
+
+  // ── 날짜·날씨 (Open-Meteo 무료 API · 실패 시 안전한 폴백) ──
+
+  function kstDateParts(value) {
+    var t = value instanceof Date ? value.getTime() : Number(value);
+    if (!isFinite(t)) t = Date.now();
+    var d = new Date(t + 9 * 3600 * 1000);
+    return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate(), wd: d.getUTCDay(), h: d.getUTCHours(), mi: d.getUTCMinutes() };
+  }
+
+  function kstDateString(value) {
+    var p = kstDateParts(value);
+    return p.y + '-' + pad2(p.m) + '-' + pad2(p.d);
+  }
+
+  function kstTodayLabel() {
+    var p = kstDateParts(new Date());
+    var days = ['일', '월', '화', '수', '목', '금', '토'];
+    return p.m + '월 ' + p.d + '일 ' + days[p.wd] + '요일';
+  }
+
+  function boardTimeText(iso) {
+    if (!iso) return '';
+    var ms = Date.parse(iso);
+    if (isNaN(ms)) return '';
+    var p = kstDateParts(ms);
+    var now = kstDateParts(new Date());
+    var day = Math.floor(Date.UTC(p.y, p.m - 1, p.d) / 86400000);
+    var today = Math.floor(Date.UTC(now.y, now.m - 1, now.d) / 86400000);
+    var hm = pad2(p.h) + ':' + pad2(p.mi);
+    if (day === today) return '오늘 ' + hm;
+    if (day === today - 1) return '어제 ' + hm;
+    return p.m + '/' + p.d + ' ' + hm;
+  }
+
+  function renderSkyDate() {
+    var node = $('sky-date');
+    if (node) node.textContent = kstTodayLabel();
+  }
+
+  function weatherCodeInfo(code) {
+    var c = Number(code);
+    if (c === 0) return '맑음';
+    if (c === 1) return '대체로 맑음';
+    if (c === 2) return '구름 조금';
+    if (c === 3) return '흐림';
+    if (c === 45 || c === 48) return '안개';
+    if (c === 51 || c === 53 || c === 55) return '이슬비';
+    if (c === 56 || c === 57) return '어는 이슬비';
+    if (c === 61 || c === 63 || c === 65) return '비';
+    if (c === 66 || c === 67) return '어는 비';
+    if (c === 71 || c === 73 || c === 75) return '눈';
+    if (c === 77) return '눈발';
+    if (c === 80 || c === 81 || c === 82) return '소나기';
+    if (c === 85 || c === 86) return '눈 소나기';
+    if (c === 95 || c === 96 || c === 99) return '뇌우';
+    return '날씨';
+  }
+
+  function pmGrade(kind, value) {
+    var v = Number(value);
+    if (!isFinite(v)) return null;
+    if (kind === 'pm10') {
+      if (v <= 30) return '좋음';
+      if (v <= 80) return '보통';
+      if (v <= 150) return '나쁨';
+      return '매우나쁨';
+    }
+    if (v <= 15) return '좋음';
+    if (v <= 35) return '보통';
+    if (v <= 75) return '나쁨';
+    return '매우나쁨';
+  }
+
+  function pmGradeTone(grade) {
+    if (grade === '좋음') return 'good';
+    if (grade === '보통') return 'ok';
+    if (grade === '나쁨') return 'bad';
+    if (grade === '매우나쁨') return 'worst';
+    return '';
+  }
+
+  function fetchJsonTimeout(url, ms) {
+    var controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+    var timer = null;
+    var options = { cache: 'no-store', mode: 'cors' };
+    if (controller) {
+      options.signal = controller.signal;
+      timer = window.setTimeout(function () { try { controller.abort(); } catch (err) { /* ignore */ } }, ms || 8000);
+    }
+    return fetch(url, options).then(function (response) {
+      if (timer) window.clearTimeout(timer);
+      if (!response.ok) throw new Error('http_' + response.status);
+      return response.json();
+    }, function (error) {
+      if (timer) window.clearTimeout(timer);
+      throw error;
+    });
+  }
+
+  function readWeatherCache() {
+    try {
+      var parsed = JSON.parse(localGet(OFFICE_WEATHER_CACHE_KEY) || '{}');
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch (err) { return {}; }
+  }
+
+  function writeWeatherCache(placeId, payload) {
+    try {
+      var all = readWeatherCache();
+      all[placeId] = payload;
+      localSet(OFFICE_WEATHER_CACHE_KEY, JSON.stringify(all));
+    } catch (err) { /* ignore */ }
+  }
+
+  function locateForWeather(placeId) {
+    if (placeId !== 'geo') {
+      var place = WEATHER_PLACES[placeId] || WEATHER_PLACES.hwaseong;
+      return Promise.resolve({ lat: place.lat, lon: place.lon, label: place.label });
+    }
+    var saved = null;
+    try { saved = JSON.parse(localGet(OFFICE_GEO_KEY) || 'null'); } catch (err) { saved = null; }
+    if (saved && isFinite(saved.lat) && isFinite(saved.lon)) {
+      return Promise.resolve({ lat: Number(saved.lat), lon: Number(saved.lon), label: saved.label || '내 위치' });
+    }
+    return new Promise(function (resolve, reject) {
+      if (!navigator.geolocation) { reject(new Error('geolocation_unsupported')); return; }
+      navigator.geolocation.getCurrentPosition(function (position) {
+        var lat = position.coords.latitude;
+        var lon = position.coords.longitude;
+        var reverse = 'https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=' + encodeURIComponent(lat) + '&longitude=' + encodeURIComponent(lon) + '&localityLanguage=ko';
+        fetchJsonTimeout(reverse, 5000).then(function (data) {
+          var label = '내 위치';
+          if (data) {
+            var a = String(data.city || data.principalSubdivision || '').trim();
+            var b = String(data.locality || '').trim();
+            if (a && b && a !== b) label = a + ' ' + b;
+            else if (b || a) label = b || a;
+          }
+          localSet(OFFICE_GEO_KEY, JSON.stringify({ lat: lat, lon: lon, label: label }));
+          resolve({ lat: lat, lon: lon, label: label });
+        }).catch(function () {
+          localSet(OFFICE_GEO_KEY, JSON.stringify({ lat: lat, lon: lon, label: '내 위치' }));
+          resolve({ lat: lat, lon: lon, label: '내 위치' });
+        });
+      }, function () {
+        reject(new Error('geolocation_denied'));
+      }, { enableHighAccuracy: false, timeout: 9000, maximumAge: 600000 });
+    });
+  }
+
+  function setWeatherPlace(placeId) {
+    if (!WEATHER_PLACES[placeId]) return;
+    localSet(OFFICE_LOCATION_KEY, placeId);
+    toggleLocationMenu(false);
+    weatherState.placeId = placeId;
+    weatherState.data = null;
+    weatherState.error = null;
+    if (placeId === 'geo' && !navigator.geolocation) {
+      toast('이 브라우저에서는 내 위치를 쓸 수 없어요');
+      weatherState.placeId = 'hwaseong';
+      loadWeather({ manual: true });
+      return;
+    }
+    loadWeather({ manual: true });
+  }
+
+  function loadWeather(options) {
+    options = options || {};
+    var header = $('sky-header');
+    if (!header) return Promise.resolve(null);
+    var placeId = localGet(OFFICE_LOCATION_KEY);
+    if (!WEATHER_PLACES[placeId]) placeId = weatherState.placeId || 'hwaseong';
+    if (!WEATHER_PLACES[placeId]) placeId = 'hwaseong';
+    weatherState.placeId = placeId;
+    weatherState.loading = true;
+    weatherState.error = null;
+    var seq = (weatherSeq += 1);
+    renderWeather();
+    return locateForWeather(placeId).then(function (loc) {
+      var lat = encodeURIComponent(loc.lat);
+      var lon = encodeURIComponent(loc.lon);
+      var forecastUrl = 'https://api.open-meteo.com/v1/forecast?latitude=' + lat + '&longitude=' + lon +
+        '&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max' +
+        '&timezone=Asia%2FSeoul&forecast_days=1';
+      var airUrl = 'https://air-quality-api.open-meteo.com/v1/air-quality?latitude=' + lat + '&longitude=' + lon +
+        '&current=pm10,pm2_5&timezone=Asia%2FSeoul';
+      return Promise.all([
+        fetchJsonTimeout(forecastUrl, 8000).catch(function () { return null; }),
+        fetchJsonTimeout(airUrl, 8000).catch(function () { return null; })
+      ]).then(function (results) {
+        if (seq !== weatherSeq) return null;
+        var forecast = results[0];
+        var air = results[1];
+        if (!forecast || !forecast.current) throw new Error('weather_unavailable');
+        var daily = forecast.daily || {};
+        var round = function (v) { var n = Math.round(Number(v)); return isFinite(n) ? n : null; };
+        var payload = {
+          placeId: placeId,
+          label: loc.label || WEATHER_PLACES[placeId].label,
+          temp: round(forecast.current.temperature_2m),
+          code: weatherCodeInfo(forecast.current.weather_code),
+          min: round((daily.temperature_2m_min || [])[0]),
+          max: round((daily.temperature_2m_max || [])[0]),
+          rain: round((daily.precipitation_probability_max || [])[0]),
+          pm10: air && air.current && air.current.pm10 != null ? Math.round(Number(air.current.pm10)) : null,
+          pm25: air && air.current && air.current.pm2_5 != null ? Math.round(Number(air.current.pm2_5)) : null,
+          fetchedAt: new Date().toISOString(),
+          cached: false
+        };
+        writeWeatherCache(placeId, payload);
+        weatherState.data = payload;
+        weatherState.error = null;
+        weatherState.loading = false;
+        if (placeId === 'geo') weatherState.geoLabel = payload.label;
+        renderWeather();
+        return payload;
+      });
+    }).catch(function (error) {
+      if (seq !== weatherSeq) return null;
+      weatherState.loading = false;
+      weatherState.error = (error && error.message) || 'weather_failed';
+      var cached = readWeatherCache()[placeId];
+      if (cached) {
+        var copy = {};
+        for (var key in cached) { if (Object.prototype.hasOwnProperty.call(cached, key)) copy[key] = cached[key]; }
+        copy.placeId = placeId;
+        copy.cached = true;
+        weatherState.data = copy;
+      } else {
+        weatherState.data = null;
+      }
+      renderWeather();
+      if (options.manual) toast('날씨를 불러오지 못했어요 · 잠시 뒤 다시 시도해 주세요');
+      return null;
+    });
+  }
+
+  function setPmBadge(id, title, value, kind) {
+    var node = $(id);
+    if (!node) return;
+    if (value === null || value === undefined || !isFinite(Number(value))) {
+      node.className = 'sky-badge empty';
+      node.removeAttribute('data-grade');
+      node.textContent = title + ' 정보 없음';
+      return;
+    }
+    var grade = pmGrade(kind, value);
+    node.className = 'sky-badge';
+    node.setAttribute('data-grade', pmGradeTone(grade));
+    node.innerHTML = '<i class="sky-badge-dot"></i>' + escapeHtml(title + ' ' + grade + ' ' + Math.round(Number(value)));
+  }
+
+  function renderWeather() {
+    renderSkyDate();
+    var tempNode = $('sky-temp');
+    var condNode = $('sky-cond');
+    var subNode = $('sky-sub');
+    if (!tempNode || !condNode || !subNode) return;
+    var placeId = weatherState.placeId;
+    var place = WEATHER_PLACES[placeId] || WEATHER_PLACES.hwaseong;
+    var data = weatherState.data;
+    var loading = weatherState.loading;
+    var label = placeId === 'geo' ? (weatherState.geoLabel || (data && data.label) || '내 위치') : place.label;
+    if (loading && !data) {
+      tempNode.textContent = '--°';
+      condNode.textContent = '날씨 확인 중…';
+      subNode.textContent = label + ' · 최저 --° 최고 --° · 비나 눈 --%';
+      setPmBadge('sky-pm10', '미세먼지', null);
+      setPmBadge('sky-pm25', '초미세먼지', null);
+    } else if (data) {
+      tempNode.textContent = (data.temp === null || data.temp === undefined ? '--' : data.temp) + '°';
+      condNode.textContent = data.code || '날씨';
+      var num = function (v, suffix) { return (v === null || v === undefined) ? '--' : v + (suffix || ''); };
+      subNode.textContent = (data.label || label) + ' · 최저 ' + num(data.min, '°') + ' 최고 ' + num(data.max, '°') +
+        ' · 비나 눈 ' + num(data.rain, '%') + (data.cached ? ' · 최근 저장값' : '');
+      setPmBadge('sky-pm10', '미세먼지', data.pm10, 'pm10');
+      setPmBadge('sky-pm25', '초미세먼지', data.pm25, 'pm25');
+    } else {
+      tempNode.textContent = '--°';
+      condNode.textContent = '날씨를 불러오지 못했어요';
+      subNode.textContent = '새로고침을 눌러 다시 확인해 주세요 · ' + label;
+      setPmBadge('sky-pm10', '미세먼지', null);
+      setPmBadge('sky-pm25', '초미세먼지', null);
+    }
+    var locBtn = $('sky-loc-btn');
+    if (locBtn) locBtn.textContent = '📍 ' + label + ' · 위치 변경';
+    var options = document.querySelectorAll('#sky-loc-menu .sky-loc-option');
+    for (var i = 0; i < options.length; i += 1) {
+      var active = options[i].getAttribute('data-place') === placeId;
+      options[i].classList.toggle('active', active);
+      options[i].setAttribute('aria-checked', active ? 'true' : 'false');
+    }
+  }
+
+  function refreshSky() {
+    renderSkyDate();
+    var tasks = [loadWeather({ manual: true })];
+    if (state.session) {
+      tasks.push(loadFeed({ manual: true }));
+      tasks.push(loadTeam2Feed({ manual: true }));
+      if (state.tab === 'office') tasks.push(loadReplies({ manual: true }));
+      if (state.tab === 'status') tasks.push(loadLiveStatus({ manual: true }));
+      renderOfficeBoard();
+    }
+    toast('날씨와 비서실 피드를 새로고침해요');
+    return Promise.all(tasks.map(function (task) {
+      return Promise.resolve(task).catch(function () { return null; });
+    }));
+  }
+
+  // ── 「비서실」 오피스 보드 — 릴레이 피드 · 현황판 데이터를 비서별로 파싱 ──
+
+  function boardMember(memberId) {
+    for (var i = 0; i < OFFICE_MEMBERS.length; i += 1) {
+      if (OFFICE_MEMBERS[i].id === memberId) return OFFICE_MEMBERS[i];
+    }
+    return null;
+  }
+
+  function catSvg(kind) {
+    var pal = CAT_PALETTE[kind] || CAT_PALETTE.black;
+    var striped = (kind === 'cheese' || kind === 'gray' || kind === 'orange' || kind === 'brown');
+    var stripes = striped
+      ? '<path d="M50 31 L51 22 M60 29 L60 20 M70 31 L69 22" stroke="' + pal.stripe + '" stroke-width="4" stroke-linecap="round" fill="none"/>'
+      : '';
+    return '<svg viewBox="0 0 120 112" role="presentation" focusable="false">' +
+      '<path d="M30 43 L26 12 L52 30 Z" fill="' + pal.body + '"/>' +
+      '<path d="M90 43 L94 12 L68 30 Z" fill="' + pal.body + '"/>' +
+      '<path d="M33 37 L31 21 L44 31 Z" fill="' + pal.ear + '"/>' +
+      '<path d="M87 37 L89 21 L76 31 Z" fill="' + pal.ear + '"/>' +
+      '<path d="M20 112 C20 78 38 66 60 66 C82 66 100 78 100 112 Z" fill="' + pal.body + '"/>' +
+      '<ellipse cx="60" cy="48" rx="30" ry="27" fill="' + pal.body + '"/>' +
+      stripes +
+      '<ellipse cx="60" cy="59" rx="13" ry="9" fill="' + pal.muzzle + '" opacity=".92"/>' +
+      '<ellipse cx="47" cy="48" rx="4.4" ry="5.4" fill="' + pal.eye + '"/>' +
+      '<ellipse cx="73" cy="48" rx="4.4" ry="5.4" fill="' + pal.eye + '"/>' +
+      '<circle cx="48.5" cy="46" r="1.4" fill="#ffffff"/>' +
+      '<circle cx="74.5" cy="46" r="1.4" fill="#ffffff"/>' +
+      '<path d="M56 55 L64 55 L60 60 Z" fill="#f08a9b"/>' +
+      '<path d="M60 60 q-5 6 -10 2 M60 60 q5 6 10 2" stroke="' + pal.line + '" stroke-width="2" fill="none" stroke-linecap="round"/>' +
+      '<path d="M24 52 L36 55 M24 60 L36 60 M96 52 L84 55 M96 60 L84 60" stroke="' + pal.line + '" stroke-width="1.6" stroke-linecap="round" opacity=".55"/>' +
+      '<path d="M46 72 L60 96 L74 72" stroke="#2f5fd0" stroke-width="4" fill="none" stroke-linecap="round"/>' +
+      '<rect x="51" y="93" width="18" height="15" rx="3" fill="#ffffff" stroke="#cfd8e8"/>' +
+      '<rect x="56" y="90" width="8" height="5" rx="2" fill="#2f5fd0"/>' +
+      '<rect x="55" y="99" width="10" height="2.6" rx="1.3" fill="#9fb2d6"/>' +
+      '</svg>';
+  }
+
+  function boardTeam1Owner(item) {
+    var src = String(item.source || '').toLowerCase();
+    if (src === 'pickle') return 'pickle';
+    if (src === 'gemini') return 'gemini';
+    if (src === 'chatgpt') return 'chatgpt';
+    if (src === 'agent-room' || src === 'web') return 'muse';
+    var target = String(item.target || '').toLowerCase();
+    if (target === 'pickle') return 'pickle';
+    if (target === 'muse') return 'muse';
+    if (target === 'gemini') return 'gemini';
+    return null;
+  }
+
+  function boardTopicOf(item) {
+    var raw = String(item.topic || item.message || '');
+    var first = stripHeader(raw).split('\n')[0];
+    return first.replace(/^\[자동 회의\s*\d+\s*\/\s*\d+\]\s*/, '').replace(/^주제:\s*/, '').trim();
+  }
+
+  function boardTeamEntries(memberId, seqRef) {
+    var entries = [];
+    var isTeam2 = memberId === 'keyring' || memberId === 'vooy' || memberId === 'dots';
+    if (!isTeam2) {
+      (state.feed || []).forEach(function (item) {
+        if (boardTeam1Owner(item) !== memberId) return;
+        if (item.status !== 'pending' && item.status !== 'done') return;
+        var isMeeting = Boolean(item.meeting_id);
+        var topic = boardTopicOf(item);
+        var at = item.replied_at || item.created_at || '';
+        var ts = Date.parse(at) || 0;
+        var statusKey;
+        var text;
+        if (item.status === 'pending') {
+          if (isMeeting) {
+            statusKey = 'doing';
+            text = '자동 회의 ' + (item.turn_index || 1) + '/' + (item.max_turns || 1) + ' 차례 · ' + (topic || '회의 진행 중');
+          } else {
+            statusKey = 'todo';
+            text = topic || '새 질문에 답장하기';
+          }
+        } else if (isMeeting) {
+          statusKey = 'done';
+          text = topic || '자동 회의 완료';
+        } else {
+          statusKey = 'worked';
+          text = topic || '1회 질문 답변';
+        }
+        seqRef.n += 1;
+        entries.push({ status: statusKey, text: text, at: at, ts: ts, seq: seqRef.n, feedAt: at, kind: 'feed' });
+      });
+      return entries;
+    }
+    (state.team2Feed || []).forEach(function (item) {
+      if (item.target !== memberId) return;
+      if (item.status !== 'pending' && item.status !== 'done') return;
+      var topic = String(item.topic || item.agenda || '').trim().split('\n')[0].trim();
+      if (!topic) topic = boardTopicOf(item) || '(주제 없음)';
+      var auto = isAutoMode(item.mode);
+      var multi = Number(item.max_turns) > 1 || auto;
+      var at = item.replied_at || item.created_at || '';
+      var ts = Date.parse(at) || 0;
+      var handoffId = item.handoff_to_team1_id || (item.handed_off_to_team1 && (item.handed_off_to_team1.meeting_id || item.handed_off_to_team1.item_id));
+      var statusKey;
+      var text;
+      if (item.status === 'pending') {
+        if (multi) {
+          statusKey = 'doing';
+          text = (auto ? '2팀 자동회의 ' : '회의 ') + (item.turn_index || 1) + '/' + (item.max_turns || 1) + ' 차례 · ' + topic;
+        } else {
+          statusKey = 'todo';
+          text = topic;
+        }
+      } else if (auto && handoffId) {
+        statusKey = 'done';
+        text = '1팀 전달 완료 · ' + topic;
+      } else if (multi) {
+        statusKey = 'done';
+        text = topic;
+      } else {
+        statusKey = 'worked';
+        text = topic;
+      }
+      seqRef.n += 1;
+      entries.push({ status: statusKey, text: text, at: at, ts: ts, seq: seqRef.n, feedAt: at, kind: 'feed' });
+    });
+    return entries;
+  }
+
+  function boardStatusEntries(memberId, seqRef) {
+    var entries = [];
+    var data = window.AI_OFFICE_STATUS;
+    if (!data || memberId !== 'pickle') return entries;
+    var cards = data.cards || [];
+    cards.forEach(function (card) {
+      (card.blocks || []).forEach(function (block) {
+        if (block.type === 'todo' && block.items) {
+          block.items.forEach(function (todo, index) {
+            if (!todo || !todo.text) return;
+            if (localGet(TODO_DONE_PREFIX + todo.id) === '1') return;
+            seqRef.n += 1;
+            entries.push({ status: 'todo', text: String(todo.text), at: '', ts: 0, seq: seqRef.n, feedAt: '', kind: 'status-todo' });
+          });
+        }
+        if (block.type === 'timeline' && block.items) {
+          block.items.slice(0, 6).forEach(function (entry, index) {
+            if (!entry || !entry.title) return;
+            var stamp = [String(entry.date || '').trim(), String(entry.when || '').trim()].filter(Boolean).join(' ');
+            seqRef.n += 1;
+            entries.push({ status: 'worked', text: String(entry.title), at: '', stamp: stamp, ts: 0, seq: seqRef.n, feedAt: '', kind: 'status-timeline', order: index });
+          });
+        }
+      });
+    });
+    var today = kstDateString(new Date());
+    var deadlines = (data.deadlines || []).slice().sort(function (a, b) {
+      return String(a.date || '').localeCompare(String(b.date || ''));
+    });
+    deadlines.forEach(function (deadline) {
+      if (!deadline || !deadline.date || String(deadline.date) < today) return;
+      var md = String(deadline.date).slice(5).replace('-', '/');
+      seqRef.n += 1;
+      entries.push({
+        status: 'sched',
+        text: md + ' · ' + String(deadline.label || ''),
+        at: '',
+        ts: Date.parse(deadline.date + 'T00:00:00+09:00') || 0,
+        seq: seqRef.n,
+        feedAt: '',
+        kind: 'status-deadline'
+      });
+    });
+    return entries;
+  }
+
+  function boardEntryCompare(a, b) {
+    var pa = BOARD_STATUS_ORDER.indexOf(a.status);
+    var pb = BOARD_STATUS_ORDER.indexOf(b.status);
+    if (pa === -1) pa = 99;
+    if (pb === -1) pb = 99;
+    if (pa !== pb) return pa - pb;
+    if (a.status === 'sched') return (a.ts - b.ts) || (a.seq - b.seq);
+    if (a.status === 'todo' && a.kind === 'status-todo' && b.kind === 'status-todo') return a.seq - b.seq;
+    if (b.ts !== a.ts) return b.ts - a.ts;
+    return a.seq - b.seq;
+  }
+
+  function collectBoardEntries(memberId) {
+    var seqRef = { n: 0 };
+    var feedEntries = boardTeamEntries(memberId, seqRef);
+    var extraEntries = boardStatusEntries(memberId, seqRef);
+    var entries = feedEntries.concat(extraEntries);
+    var counts = {};
+    entries.forEach(function (entry) { counts[entry.status] = (counts[entry.status] || 0) + 1; });
+    if (entries.length) {
+      var open = (counts.todo || 0) + (counts.doing || 0);
+      var finished = (counts.done || 0) + (counts.worked || 0);
+      var briefText;
+      if (open > 0 && finished > 0) briefText = '지금 챙길 일 ' + open + '건 · 완료 ' + finished + '건이에요';
+      else if (open > 0) briefText = '지금 챙길 일 ' + open + '건이 있어요';
+      else briefText = '최근 완료 ' + finished + '건 · 대기 없음';
+      seqRef.n += 1;
+      entries.push({ status: 'brief', text: briefText, at: '', ts: 0, seq: 999999 + seqRef.n, feedAt: '', kind: 'brief' });
+      counts.brief = 1;
+    }
+    var lastAt = '';
+    var lastMs = 0;
+    var remember = function (iso) {
+      if (!iso) return;
+      var ms = Date.parse(iso);
+      if (isNaN(ms)) return;
+      if (!lastMs || ms > lastMs) { lastMs = ms; lastAt = iso; }
+    };
+    feedEntries.forEach(function (entry) { remember(entry.feedAt); });
+    if (memberId === 'pickle' && window.AI_OFFICE_STATUS && window.AI_OFFICE_STATUS.updatedAt) {
+      var updated = String(window.AI_OFFICE_STATUS.updatedAt).replace(' ', 'T');
+      if (updated.length === 16) updated += ':00';
+      remember(updated + '+09:00');
+    }
+    return { entries: entries, counts: counts, total: entries.length, lastAt: lastAt };
+  }
+
+  function boardTopEntries(entries) {
+    var sorted = entries.slice().sort(boardEntryCompare);
+    var out = [];
+    var i;
+    var first = null;
+    for (i = 0; i < sorted.length; i += 1) {
+      if (sorted[i].status === 'doing') { first = sorted[i]; break; }
+    }
+    if (!first) {
+      for (i = 0; i < sorted.length; i += 1) {
+        if (sorted[i].status === 'todo') { first = sorted[i]; break; }
+      }
+    }
+    if (first) out.push(first);
+    if (out.length < 2) {
+      for (i = 0; i < sorted.length; i += 1) {
+        if (sorted[i].status === 'brief' && out.indexOf(sorted[i]) < 0) { out.push(sorted[i]); break; }
+      }
+    }
+    for (i = 0; i < sorted.length && out.length < 2; i += 1) {
+      if (out.indexOf(sorted[i]) < 0) out.push(sorted[i]);
+    }
+    return out;
+  }
+
+  function boardAdvisorInfo() {
+    var items = state.team2Feed || [];
+    var comments = 0;
+    var failed = 0;
+    var seen = {};
+    items.forEach(function (item) {
+      var key = item.meeting_id || item.id;
+      if (item.advisor_comment && !seen['c' + key]) { seen['c' + key] = 1; comments += 1; }
+      if (item.auto_handoff_status === 'completed_advisor_failed' || item.auto_handoff_status === 'handed_off_without_advisor') {
+        if (!seen['f' + key]) { seen['f' + key] = 1; failed += 1; }
+      }
+    });
+    var synced = Boolean(state.lastSync || state.team2LastSync);
+    if (!synced) return { text: '확인 중', tone: 'idle' };
+    if (failed && !comments) return { text: '호출 실패', tone: 'warn' };
+    if (comments) return { text: '의견 ' + comments + '건', tone: 'on' };
+    if (!state.capabilities.chatgpt) return { text: '미연결', tone: 'idle' };
+    return { text: '대기 중', tone: 'on' };
+  }
+
+  function renderBoardAdvisor() {
+    var badge = $('board-advisor-badge');
+    if (!badge) return;
+    var info = boardAdvisorInfo();
+    badge.innerHTML = '🎓 ChatGPT 고문(2팀) <b class="advisor-state ' + info.tone + '">' + escapeHtml(info.text) + '</b>';
+  }
+
+  function boardCatHtml(member, summary) {
+    var parts = [];
+    if (!summary.total) {
+      parts.push('<div class="cat-bubble empty" data-member="' + escapeHtml(member.id) + '"><span class="cat-empty-text">아직 보고가 없어요.</span></div>');
+    } else {
+      parts.push('<div class="cat-bubble" data-member="' + escapeHtml(member.id) + '">');
+      parts.push('<div class="cat-counts"><span class="count-total" title="총 보고 ' + summary.total + '건">' + summary.total + '</span><span class="count-dots">');
+      var shown = 0;
+      BOARD_BADGE_ORDER.forEach(function (statusKey) {
+        if (shown >= 4) return;
+        var count = summary.counts[statusKey] || 0;
+        if (!count) return;
+        shown += 1;
+        parts.push('<span class="count-dot" data-status="' + statusKey + '" title="' + escapeHtml(BOARD_STATUS[statusKey].label) + ' ' + count + '"><i style="--dot:' + BOARD_STATUS[statusKey].color + '"></i>' + count + '</span>');
+      });
+      parts.push('</span></div>');
+      parts.push('<div class="cat-items">');
+      boardTopEntries(summary.entries).forEach(function (entry) {
+        parts.push('<div class="cat-item" data-status="' + entry.status + '"><i class="cat-dot" style="--dot:' + BOARD_STATUS[entry.status].color + '"></i><span>' + escapeHtml(shortLine(entry.text, 42)) + '</span></div>');
+      });
+      parts.push('</div>');
+      parts.push('<p class="cat-last">' + (summary.lastAt ? '마지막 보고 ' + escapeHtml(boardTimeText(summary.lastAt)) : '아직 보고가 없어요.') + '</p>');
+      parts.push('<button type="button" class="cat-view-btn" data-board-view="' + escapeHtml(member.id) + '">모두 보기</button>');
+      parts.push('</div>');
+    }
+    parts.push('<div class="cat-figure cat-' + escapeHtml(member.cat) + '" aria-hidden="true">' + catSvg(member.cat) + '</div>');
+    parts.push('<div class="cat-plate"><b>' + escapeHtml(member.name) + '</b><span class="cat-tag">' + escapeHtml(member.tag) + '</span></div>');
+    parts.push('<div class="cat-role">' + escapeHtml(member.role) + '</div>');
+    return '<div class="cat-col cat-' + escapeHtml(member.cat) + '" data-member="' + escapeHtml(member.id) + '" data-team="' + member.team + '">' + parts.join('') + '</div>';
+  }
+
+  function renderOfficeBoard() {
+    var root = $('office-cats');
+    if (!root) return;
+    var html = '';
+    OFFICE_MEMBERS.forEach(function (member) {
+      html += boardCatHtml(member, collectBoardEntries(member.id));
+    });
+    root.innerHTML = html;
+    renderBoardAdvisor();
+  }
+
+  function openBoardDetail(memberId) {
+    var member = boardMember(memberId);
+    if (!member) return;
+    var summary = collectBoardEntries(memberId);
+    boardState.detailMember = memberId;
+    var title = $('board-detail-title');
+    if (title) title.textContent = member.name + ' (' + member.tag + ') · ' + member.role;
+    var sub = $('board-detail-sub');
+    if (sub) sub.textContent = '총 ' + summary.total + '건 · ' + (summary.lastAt ? ('마지막 보고 ' + boardTimeText(summary.lastAt)) : '아직 보고가 없어요.');
+    var list = $('board-detail-list');
+    if (list) {
+      list.textContent = '';
+      var sorted = summary.entries.slice().sort(boardEntryCompare);
+      if (!sorted.length) {
+        list.appendChild(el('p', 'empty', '아직 보고가 없어요.'));
+      } else {
+        sorted.forEach(function (entry) {
+          var row = el('div', 'board-detail-row');
+          var dot = el('i', 'board-detail-dot');
+          dot.style.background = BOARD_STATUS[entry.status].color;
+          row.appendChild(dot);
+          var body = el('div', 'board-detail-body');
+          body.appendChild(el('p', 'board-detail-text', entry.text));
+          var bits = [BOARD_STATUS[entry.status].label];
+          if (entry.at) {
+            var timeText = boardTimeText(entry.at);
+            if (timeText) bits.push(timeText);
+          }
+          if (entry.stamp) bits.push(entry.stamp);
+          body.appendChild(el('p', 'board-detail-meta', bits.join(' · ')));
+          row.appendChild(body);
+          list.appendChild(row);
+        });
+      }
+    }
+    var tabBtn = $('board-detail-tab');
+    if (tabBtn) {
+      tabBtn.textContent = member.tabLabel + ' 탭으로 이동 →';
+      tabBtn.setAttribute('data-board-tab', member.tab);
+    }
+    var modal = $('board-detail-modal');
+    if (modal) modal.classList.remove('hidden');
+  }
+
+  function closeBoardDetail() {
+    var modal = $('board-detail-modal');
+    if (modal) modal.classList.add('hidden');
+    boardState.detailMember = null;
+  }
+
+  function openBoardSettings() {
+    var list = $('board-settings-list');
+    if (!list) return;
+    list.textContent = '';
+    var teams = [
+      { key: 1, title: '1팀 · 실행 · 자문' },
+      { key: 2, title: '2팀 · 기획 · 검증 · 브랜드' }
+    ];
+    teams.forEach(function (team) {
+      var group = el('div', 'board-settings-group');
+      group.appendChild(el('p', 'board-settings-heading', team.title));
+      OFFICE_MEMBERS.filter(function (member) { return member.team === team.key; }).forEach(function (member) {
+        var row = el('div', 'board-settings-row');
+        row.appendChild(el('span', 'board-settings-icon', member.icon));
+        var info = el('div', 'board-settings-info');
+        info.appendChild(el('p', 'board-settings-name', member.name + ' · ' + member.tag));
+        info.appendChild(el('p', 'board-settings-role', member.role));
+        row.appendChild(info);
+        if (member.id === 'gemini') {
+          var on = Boolean(state.capabilities.gemini);
+          row.appendChild(el('span', 'board-settings-state' + (on ? '' : ' off'), on ? '연결됨' : '미연결'));
+        } else if (member.team === 1) {
+          row.appendChild(el('span', 'board-settings-state', '가동 중'));
+        } else {
+          row.appendChild(el('span', 'board-settings-state', '2팀'));
+        }
+        var go = el('button', 'board-settings-go', '탭 열기');
+        go.type = 'button';
+        go.setAttribute('data-board-tab', member.tab);
+        row.appendChild(go);
+        group.appendChild(row);
+      });
+      list.appendChild(group);
+    });
+    var advGroup = el('div', 'board-settings-group');
+    advGroup.appendChild(el('p', 'board-settings-heading', '고문 · 2팀'));
+    var advRow = el('div', 'board-settings-row');
+    advRow.appendChild(el('span', 'board-settings-icon', '🎓'));
+    var advInfo = el('div', 'board-settings-info');
+    advInfo.appendChild(el('p', 'board-settings-name', 'ChatGPT 고문 (2팀)'));
+    advInfo.appendChild(el('p', 'board-settings-role', '아이디어 확장 · 카피 · 리스크 보완 코멘트'));
+    advRow.appendChild(advInfo);
+    var advisor = boardAdvisorInfo();
+    advRow.appendChild(el('span', 'board-settings-state' + (advisor.tone === 'on' ? '' : (advisor.tone === 'warn' ? ' warn' : ' off')), advisor.text));
+    advGroup.appendChild(advRow);
+    list.appendChild(advGroup);
+    var modal = $('board-settings-modal');
+    if (modal) modal.classList.remove('hidden');
+  }
+
+  function closeBoardSettings() {
+    var modal = $('board-settings-modal');
+    if (modal) modal.classList.add('hidden');
+  }
+
+  function scrollWorkspaceIntoView() {
+    var ws = $('workspace');
+    if (ws && ws.scrollIntoView) {
+      try { ws.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (err) { /* ignore */ }
+    }
+  }
+
+  function bindOfficeBoardEvents() {
+    var themeBtn = $('theme-btn');
+    if (themeBtn) {
+      themeBtn.addEventListener('click', function (event) {
+        if (event && event.stopPropagation) event.stopPropagation();
+        toggleThemeMenu();
+      });
+    }
+    document.querySelectorAll('#theme-menu .theme-option').forEach(function (button) {
+      button.addEventListener('click', function (event) {
+        if (event && event.stopPropagation) event.stopPropagation();
+        applyOfficeTheme(button.getAttribute('data-theme'));
+        toggleThemeMenu(false);
+      });
+    });
+    var locBtn = $('sky-loc-btn');
+    if (locBtn) {
+      locBtn.addEventListener('click', function (event) {
+        if (event && event.stopPropagation) event.stopPropagation();
+        toggleLocationMenu();
+      });
+    }
+    document.querySelectorAll('#sky-loc-menu .sky-loc-option').forEach(function (button) {
+      button.addEventListener('click', function (event) {
+        if (event && event.stopPropagation) event.stopPropagation();
+        setWeatherPlace(button.getAttribute('data-place'));
+      });
+    });
+    var refreshBtn = $('sky-refresh');
+    if (refreshBtn) refreshBtn.addEventListener('click', refreshSky);
+
+    var board = $('office-board');
+    if (board) {
+      board.addEventListener('click', function (event) {
+        var node = event.target;
+        while (node && node !== board) {
+          if (node.getAttribute) {
+            var view = node.getAttribute('data-board-view');
+            if (view) { openBoardDetail(view); return; }
+            var tab = node.getAttribute('data-board-tab');
+            if (tab) { closeBoardDetail(); closeBoardSettings(); switchTab(tab); scrollWorkspaceIntoView(); return; }
+          }
+          node = node.parentNode;
+        }
+      });
+    }
+    var settingsBtn = $('board-settings-btn');
+    if (settingsBtn) settingsBtn.addEventListener('click', openBoardSettings);
+    var settingsClose = $('board-settings-close');
+    if (settingsClose) settingsClose.addEventListener('click', closeBoardSettings);
+    var settingsModal = $('board-settings-modal');
+    if (settingsModal) {
+      settingsModal.addEventListener('click', function (event) {
+        if (event.target === settingsModal) { closeBoardSettings(); return; }
+        var node = event.target;
+        while (node && node !== settingsModal) {
+          if (node.getAttribute && node.getAttribute('data-board-tab')) {
+            var tab = node.getAttribute('data-board-tab');
+            closeBoardSettings();
+            closeBoardDetail();
+            switchTab(tab);
+            scrollWorkspaceIntoView();
+            return;
+          }
+          node = node.parentNode;
+        }
+      });
+    }
+    var detailClose = $('board-detail-close');
+    if (detailClose) detailClose.addEventListener('click', closeBoardDetail);
+    var detailTab = $('board-detail-tab');
+    if (detailTab) {
+      detailTab.addEventListener('click', function () {
+        var tab = detailTab.getAttribute('data-board-tab');
+        closeBoardDetail();
+        if (tab) { switchTab(tab); scrollWorkspaceIntoView(); }
+      });
+    }
+    var detailModal = $('board-detail-modal');
+    if (detailModal) {
+      detailModal.addEventListener('click', function (event) {
+        if (event.target === detailModal) closeBoardDetail();
+      });
+    }
+    document.addEventListener('click', function (event) {
+      var menu = $('theme-menu');
+      var locMenu = $('sky-loc-menu');
+      if (!menu || !locMenu) return;
+      var node = event.target;
+      var inside = false;
+      while (node) {
+        if (node === menu || node === locMenu || node.id === 'theme-btn' || node.id === 'sky-loc-btn') { inside = true; break; }
+        node = node.parentNode;
+      }
+      if (!inside) closeSkyMenus();
+    });
+    document.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape') return;
+      var menu = $('theme-menu');
+      var locMenu = $('sky-loc-menu');
+      if ((menu && !menu.classList.contains('hidden')) || (locMenu && !locMenu.classList.contains('hidden'))) {
+        closeSkyMenus();
+        return;
+      }
+      var detail = $('board-detail-modal');
+      if (detail && !detail.classList.contains('hidden')) { closeBoardDetail(); return; }
+      var settings = $('board-settings-modal');
+      if (settings && !settings.classList.contains('hidden')) { closeBoardSettings(); }
+    });
+  }
+
   // ───────────────────────────────────────────────────── 폴링
 
   function startPolling() {
@@ -3049,6 +3997,12 @@
       if (document.hidden || !state.session) return;
       if (state.tab === 'status') loadLiveStatus();
     }, POLL_MS.room));
+    // 오피스 보드(고양이 6명 말풍선)는 어느 탭에 있든 60초마다 최신 릴레이 피드로 맞춥니다.
+    state.timers.push(window.setInterval(function () {
+      if (document.hidden || !state.session) return;
+      loadFeed();
+      loadTeam2Feed();
+    }, 60000));
   }
 
   function stopPolling() {
@@ -3067,6 +4021,7 @@
 
   function bindEvents() {
     $('logout-btn').addEventListener('click', logout);
+    bindOfficeBoardEvents();
 
     document.querySelectorAll('.tab').forEach(function (button) {
       button.addEventListener('click', function () { switchTab(button.getAttribute('data-tab')); });
@@ -3271,6 +4226,7 @@
   // ───────────────────────────────────────────────────── 부트
 
   function boot() {
+    applyOfficeTheme(getOfficeTheme(), { silent: true });
     bindEvents();
     renderTeam2AutoToggles();
     // ?team2_token=... 이면 Google 로그인 없이 전용 답장 미니뷰를 바로 엽니다.

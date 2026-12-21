@@ -35,18 +35,180 @@
   </div>
 
   <!-- ────────────────────────────── 대시보드 ─────────────────────────────── -->
-  <div id="app-screen" class="screen app-screen hidden">
-    <header class="topbar">
-      <div class="topbar-left">
-        <span class="live-dot" id="live-dot" title="연결됨"></span>
-        <span class="app-name">AI 비서실</span>
-      </div>
-      <div class="topbar-right">
-        <span id="who" class="who"></span>
-        <button id="logout-btn" type="button" class="ghost-btn tiny">로그아웃</button>
-      </div>
-    </header>
+  <div id="app-screen" class="screen app-screen hidden" data-office-theme="night">
+    <div class="sky-stars" aria-hidden="true"></div>
+    <div class="app-inner">
 
+      <!-- ── 상단 밤하늘 날씨 헤더 ── -->
+      <header class="sky-header" id="sky-header">
+        <div class="topbar sky-topbar">
+          <div class="topbar-left sky-brand">
+            <span class="sky-logo" aria-hidden="true">🦋</span>
+            <span class="app-name sky-title">파란 비서실을 보았니</span>
+            <span class="live-dot" id="live-dot" title="연결됨"></span>
+          </div>
+          <div class="topbar-right sky-actions">
+            <span id="who" class="who"></span>
+            <button id="theme-btn" type="button" class="sky-chip" aria-haspopup="true" aria-expanded="false" aria-controls="theme-menu">꾸미기</button>
+            <button id="sky-refresh" type="button" class="sky-chip" title="날씨와 릴레이 피드 새로고침">새로고침</button>
+            <button id="logout-btn" type="button" class="sky-chip sky-chip-ghost">로그아웃</button>
+          </div>
+        </div>
+
+        <div class="sky-hero">
+          <div class="sky-weather">
+            <p class="sky-date" id="sky-date">12월 21일 월요일</p>
+            <p class="sky-temp-line">
+              <span class="sky-temp" id="sky-temp">--°</span>
+              <span class="sky-cond" id="sky-cond">날씨 확인 중…</span>
+            </p>
+            <p class="sky-sub" id="sky-sub">화성 석우동 · 최저 --° 최고 --° · 비나 눈 --%</p>
+            <div class="sky-badges">
+              <span class="sky-badge" id="sky-pm10">미세먼지 —</span>
+              <span class="sky-badge" id="sky-pm25">초미세먼지 —</span>
+            </div>
+            <div class="sky-loc-wrap">
+              <button type="button" id="sky-loc-btn" class="sky-loc-link" aria-haspopup="true" aria-expanded="false" aria-controls="sky-loc-menu">📍 화성 석우동 · 위치 변경</button>
+              <div id="sky-loc-menu" class="sky-loc-menu hidden" role="menu" aria-label="날씨 위치 선택">
+                <button type="button" class="sky-loc-option" role="menuitemradio" aria-checked="true" data-place="hwaseong">🏠 화성 석우동</button>
+                <button type="button" class="sky-loc-option" role="menuitemradio" aria-checked="false" data-place="ulsan">🏔️ 울산 울주군</button>
+                <button type="button" class="sky-loc-option" role="menuitemradio" aria-checked="false" data-place="geo">📡 내 위치로 보기</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="sky-window" id="sky-window" aria-hidden="true">
+            <span class="sky-window-caption">Good vibes only ♡</span>
+            <svg class="sky-window-svg" viewBox="0 0 220 236" role="presentation" focusable="false">
+              <defs>
+                <clipPath id="sky-window-clip">
+                  <path d="M28 214 V96 A82 82 0 0 1 192 96 V214 Z" />
+                </clipPath>
+              </defs>
+              <g clip-path="url(#sky-window-clip)">
+                <rect x="20" y="4" width="180" height="216" class="win-sky" />
+                <circle cx="150" cy="72" r="15" class="win-moon" />
+                <circle cx="158" cy="66" r="13" class="win-moon-cut" />
+                <g class="win-sun-group">
+                  <circle cx="150" cy="72" r="14" class="win-sun" />
+                  <path d="M150 48 V40 M150 104 V96 M126 72 H118 M182 72 H174 M133 55 L127 49 M167 89 L173 95 M167 55 L173 49 M133 89 L127 95" class="win-sun-ray" />
+                </g>
+                <circle cx="70" cy="62" r="1.8" class="win-star" />
+                <circle cx="92" cy="92" r="1.5" class="win-star" />
+                <circle cx="126" cy="120" r="1.6" class="win-star" />
+                <circle cx="56" cy="128" r="1.4" class="win-star" />
+                <circle cx="166" cy="132" r="1.8" class="win-star" />
+                <circle cx="88" cy="148" r="1.4" class="win-star" />
+                <g class="win-cat" transform="translate(44 128)">
+                  <path d="M8 86 q-12 10 -3 24" fill="none" stroke="#2c2d3b" stroke-width="6" stroke-linecap="round" />
+                  <ellipse cx="26" cy="66" rx="19" ry="22" fill="#2c2d3b" />
+                  <path d="M8 42 L6 24 L22 35 Z" fill="#2c2d3b" />
+                  <path d="M44 42 L46 24 L30 35 Z" fill="#2c2d3b" />
+                  <path d="M11 40 L10 31 L18 37 Z" fill="#f2a9b9" />
+                  <path d="M41 40 L42 31 L34 37 Z" fill="#f2a9b9" />
+                  <circle cx="26" cy="46" r="16" fill="#2c2d3b" />
+                  <circle cx="20" cy="45" r="2.4" fill="#ffd166" />
+                  <circle cx="32" cy="45" r="2.4" fill="#ffd166" />
+                </g>
+                <g class="win-cat" transform="translate(82 122)">
+                  <path d="M8 92 q-12 10 -3 24" fill="none" stroke="#f0a63e" stroke-width="6" stroke-linecap="round" />
+                  <ellipse cx="26" cy="70" rx="19" ry="24" fill="#f0a63e" />
+                  <path d="M8 44 L6 25 L22 37 Z" fill="#f0a63e" />
+                  <path d="M44 44 L46 25 L30 37 Z" fill="#f0a63e" />
+                  <path d="M11 42 L10 32 L18 39 Z" fill="#f7b6c2" />
+                  <path d="M41 42 L42 32 L34 39 Z" fill="#f7b6c2" />
+                  <circle cx="26" cy="48" r="17" fill="#f0a63e" />
+                  <path d="M20 34 q6 4 12 0 M22 40 q4 2 8 0" fill="none" stroke="#d98a24" stroke-width="3" stroke-linecap="round" />
+                  <circle cx="20" cy="48" r="2.4" fill="#4a2f18" />
+                  <circle cx="32" cy="48" r="2.4" fill="#4a2f18" />
+                </g>
+                <g class="win-cat" transform="translate(120 130)">
+                  <path d="M8 84 q-12 10 -3 24" fill="none" stroke="#a9b5c3" stroke-width="6" stroke-linecap="round" />
+                  <ellipse cx="26" cy="64" rx="18" ry="21" fill="#a9b5c3" />
+                  <path d="M8 42 L6 24 L22 35 Z" fill="#a9b5c3" />
+                  <path d="M44 42 L46 24 L30 35 Z" fill="#a9b5c3" />
+                  <path d="M11 40 L10 31 L18 37 Z" fill="#f2a9b9" />
+                  <path d="M41 40 L42 31 L34 37 Z" fill="#f2a9b9" />
+                  <circle cx="26" cy="46" r="15" fill="#a9b5c3" />
+                  <circle cx="20" cy="45" r="2.3" fill="#2c3547" />
+                  <circle cx="32" cy="45" r="2.3" fill="#2c3547" />
+                </g>
+              </g>
+              <path class="win-frame" d="M28 214 V96 A82 82 0 0 1 192 96 V214" fill="none" />
+              <line class="win-bar" x1="110" y1="14" x2="110" y2="214" />
+              <line class="win-bar" x1="28" y1="112" x2="192" y2="112" />
+              <rect class="win-sill" x="9" y="208" width="202" height="14" rx="7" />
+            </svg>
+          </div>
+        </div>
+
+        <div id="theme-menu" class="theme-menu hidden" role="menu" aria-label="꾸미기 테마">
+          <p class="theme-menu-title">꾸미기 · 화면 테마</p>
+          <button type="button" class="theme-option active" role="menuitemradio" aria-checked="true" data-theme="night" id="theme-option-night"><span class="theme-swatch swatch-night"></span><span>밤하늘</span></button>
+          <button type="button" class="theme-option" role="menuitemradio" aria-checked="false" data-theme="day" id="theme-option-day"><span class="theme-swatch swatch-day"></span><span>낮 오피스</span></button>
+          <button type="button" class="theme-option" role="menuitemradio" aria-checked="false" data-theme="dark" id="theme-option-dark"><span class="theme-swatch swatch-dark"></span><span>다크 모드</span></button>
+        </div>
+      </header>
+
+      <!-- ── 중앙 「비서실」 오피스 보드 ── -->
+      <section class="office-board" id="office-board" aria-label="비서실 오피스 보드">
+        <div class="board-head">
+          <div class="board-title-wrap">
+            <h2 class="board-title">비서실</h2>
+            <ul class="board-legend" id="board-legend" aria-label="보고 상태 범례">
+              <li class="legend-item" data-status="todo"><i class="legend-dot" style="--dot:#f2b200"></i>할 일</li>
+              <li class="legend-item" data-status="doing"><i class="legend-dot" style="--dot:#3b74d9"></i>진행</li>
+              <li class="legend-item" data-status="done"><i class="legend-dot" style="--dot:#22a35a"></i>완료</li>
+              <li class="legend-item" data-status="worked"><i class="legend-dot" style="--dot:#8e97a6"></i>한 일</li>
+              <li class="legend-item" data-status="brief"><i class="legend-dot" style="--dot:#e5484d"></i>브리핑</li>
+              <li class="legend-item" data-status="sched"><i class="legend-dot" style="--dot:#8a5cd1"></i>일정·뉴스</li>
+            </ul>
+          </div>
+          <div class="board-head-right">
+            <span class="advisor-badge" id="board-advisor-badge">🎓 ChatGPT 고문(2팀) <b class="advisor-state idle">확인 중</b></span>
+            <button id="board-settings-btn" type="button" class="board-settings-btn">비서 설정</button>
+          </div>
+        </div>
+        <div class="board-room">
+          <div class="room-decor" aria-hidden="true">
+            <div class="room-window">
+              <span class="room-window-pane pane-a"></span>
+              <span class="room-window-pane pane-b"></span>
+              <span class="room-window-pane pane-c"></span>
+              <span class="room-window-pane pane-d"></span>
+            </div>
+            <div class="room-panel">
+              <svg class="room-whiteboard-svg" viewBox="0 0 260 172" role="presentation" focusable="false">
+                <rect x="6" y="6" width="248" height="160" rx="14" fill="#2f3648" />
+                <rect x="16" y="18" width="228" height="130" rx="8" fill="#e8f1ff" />
+                <g fill="#b7cdf0">
+                  <rect x="44" y="96" width="20" height="36" rx="3" />
+                  <rect x="78" y="80" width="20" height="52" rx="3" />
+                  <rect x="112" y="88" width="20" height="44" rx="3" />
+                  <rect x="146" y="62" width="20" height="70" rx="3" />
+                </g>
+                <polyline points="40,106 78,88 112,98 152,70 188,84 222,56" fill="none" stroke="#4f7fe0" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" />
+                <circle cx="222" cy="56" r="5" fill="#4f7fe0" />
+                <rect x="108" y="148" width="44" height="10" rx="4" fill="#242a3a" />
+              </svg>
+              <svg class="room-plant-svg" viewBox="0 0 90 126" role="presentation" focusable="false">
+                <path d="M45 88 C20 68 10 42 12 14 C34 24 44 52 45 88 Z" fill="#4f9d69" />
+                <path d="M45 88 C70 68 80 44 78 18 C58 28 48 56 45 88 Z" fill="#63b17a" />
+                <path d="M45 90 C42 54 44 28 48 6 C58 32 56 62 45 90 Z" fill="#7ac48c" />
+                <path d="M26 86 H64 L58 118 H32 Z" fill="#e2a678" />
+                <rect x="22" y="82" width="46" height="10" rx="4" fill="#d18f61" />
+              </svg>
+            </div>
+          </div>
+          <div class="board-cats" id="office-cats" aria-live="polite">
+            <p class="board-loading">비서실 현황을 불러오는 중…</p>
+          </div>
+          <div class="board-desk" aria-hidden="true"></div>
+        </div>
+      </section>
+
+      <!-- ── 하단 기존 워크스페이스 (로그인 바 + 6개 탭 + 모든 기능) ── -->
+      <div class="workspace" id="workspace">
     <nav class="tabs" role="tablist" aria-label="화면 전환">
       <button id="tab-btn-office" class="tab active" role="tab" aria-selected="true" data-tab="office">
         🗂️ 비서실 지시
@@ -344,7 +506,37 @@
         </div>
       </section>
     </main>
-  </div>
+      </div><!-- /.workspace -->
+    </div><!-- /.app-inner -->
+
+    <!-- ── 비서 상세 보고 모달 (모두 보기) ── -->
+    <div id="board-detail-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="board-detail-title">
+      <div class="modal-card board-detail-card">
+        <div class="modal-head">
+          <h2 id="board-detail-title">비서 상세 보고</h2>
+          <button id="board-detail-close" type="button" class="ghost-btn tiny">닫기</button>
+        </div>
+        <p class="hint" id="board-detail-sub"></p>
+        <div id="board-detail-list" class="board-detail-list"></div>
+        <div class="board-modal-foot">
+          <button id="board-detail-tab" type="button" class="primary-btn">탭으로 이동 →</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ── 비서 설정 모달 ── -->
+    <div id="board-settings-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="board-settings-title">
+      <div class="modal-card board-settings-card">
+        <div class="modal-head">
+          <h2 id="board-settings-title">비서 설정</h2>
+          <button id="board-settings-close" type="button" class="ghost-btn tiny">닫기</button>
+        </div>
+        <p class="hint">1팀·2팀 멤버의 역할과 고문 상태를 한눈에 확인해요.</p>
+        <div id="board-settings-list" class="board-settings-list"></div>
+        <p class="hint">※ 역할과 고문 상태는 릴레이 연결 상태를 반영해요. 대표님 승인 전 대외 실행 금지 원칙은 그대로예요.</p>
+      </div>
+    </div>
+  </div><!-- /#app-screen -->
 
   <!-- ────────────────────── 키링·브이·닷츠 전용 답장 미니뷰 (?team2_token=...) ────────────────────── -->
   <div id="reply-screen" class="screen reply-screen hidden">
